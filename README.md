@@ -29,7 +29,9 @@ npm run login    # una sola vez; pide usuario y contraseña con entrada oculta
 npm run check    # tipos + tests
 ```
 
-La sesión queda en `%LOCALAPPDATA%\moodle-mcp\session.bin`, cifrada para tu usuario de Windows. También se guarda la contraseña cifrada (`credentials.bin`) para renovar la sesión sola cuando el campus la expira; se borra ese archivo y listo.
+La sesión queda en `%LOCALAPPDATA%\moodle-mcp\session.bin` (por ejemplo `C:\Users\<usuario>\AppData\Local\moodle-mcp\session.bin`), cifrada con DPAPI para tu usuario de Windows. También se guarda la contraseña cifrada (`credentials.bin`) en la misma carpeta para renovar la sesión sola cuando el campus la expira.
+
+Para revocar el acceso: borrá `credentials.bin` **y** `session.bin`, y cerrá la sesión en el campus (o cambiá la contraseña); borrar solo `credentials.bin` corta el renovado pero la sesión guardada sigue sirviendo. «Cerrar sesión en todos los dispositivos» invalida las sesiones remotas, pero si `credentials.bin` sigue ahí, el re-login automático puede volver a entrar con la contraseña guardada.
 
 ## Registro en OpenCode
 
