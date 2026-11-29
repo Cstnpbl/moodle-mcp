@@ -67,7 +67,7 @@ export function block(html: string, needle: string): string {
     depth += match[0][1] === "/" ? -1 : 1;
     if (depth === 0) return html.slice(open, tag.lastIndex);
   }
-  return html.slice(open, open + 20_000);
+  return "";
 }
 
 export function mainText(html: string): string {

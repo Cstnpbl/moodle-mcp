@@ -11,7 +11,6 @@ export interface ContentItem {
   name: string;
   type: string;
   url: string;
-  visible: boolean;
 }
 
 export interface Section {
@@ -71,7 +70,6 @@ export function shapeContents(state: Raw, max = MAX_ITEMS): { sections: Section[
         name: String(cm.name ?? ""),
         type: String(cm.module ?? ""),
         url: String(cm.url ?? ""),
-        visible: true,
       });
       count++;
     }
@@ -130,5 +128,5 @@ export function shapeGrades(html: string): Grade[] {
 function pick(cells: string[], index: number): string | null {
   if (index < 0) return null;
   const value = cells[index]?.trim() ?? "";
-  return value && value !== "-" ? value : null;
+  return value && !/^[-–—]$|^sin calificar$/i.test(value) ? value : null;
 }

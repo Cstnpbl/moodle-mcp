@@ -42,6 +42,10 @@ test("block no se queda con el li anterior", () => {
   assert.equal(block(html, 'id="module-2"'), '<li id="module-2"><p>dos</p><ul><li>x</li></ul></li>');
 });
 
+test("block no devuelve HTML sin cierre", () => {
+  assert.equal(block('<div class="a">sin cierre', 'class="a"'), "");
+});
+
 test("mainText toma el contenido principal", () => {
   const html = '<nav>menú</nav><div role="main"><p>Contenido</p><div>más</div></div>';
   assert.equal(mainText(html), "Contenido más");

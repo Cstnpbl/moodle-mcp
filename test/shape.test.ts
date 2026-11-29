@@ -59,6 +59,15 @@ test("shapeAssignments ubica las columnas por encabezado, no por posición", () 
   ]);
 });
 
+test("shapeGrades trata el guion largo como vacío", () => {
+  const html = `
+    <table>
+      <tr><th>Ítem de calificación</th><th>Calificación</th><th>Rango</th></tr>
+      <tr><td>TP 3</td><td>–</td><td>0&ndash;10</td></tr>
+    </table>`;
+  assert.equal(shapeGrades(html)[0].grade, null);
+});
+
 test("shapeGrades omite filas de categoría y normaliza guiones", () => {
   const html = `
     <table>

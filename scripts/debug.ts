@@ -63,15 +63,6 @@ await step(`estructura de ${course.id}`, async () => {
   }
 });
 
-await step("course_module", async () => {
-  const target = cms.find((cm) => cm.module === "resource") ?? cms.find((cm) => cm.module === "folder");
-  if (!target) return console.log("sin resource/folder");
-  const data = await callAjax(session, "core_course_get_course_module", { cmid: target.id });
-  const cm = data.cm as Record<string, any>;
-  console.log("claves cm:", Object.keys(cm).join(","));
-  console.log("contents:", JSON.stringify(cm.contents ?? null).slice(0, 500));
-});
-
 await step("calendario", async () => {
   const data = await callAjax(session, "core_calendar_get_action_events_by_course", {
     courseid: course.id,

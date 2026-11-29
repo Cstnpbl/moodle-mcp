@@ -52,10 +52,15 @@ export function relogin(stale: Session, env: NodeJS.ProcessEnv = process.env): P
       );
     },
   });
-  pendingRelogin.then(
-    () => (pendingRelogin = null),
-    () => (pendingRelogin = null),
-  );
+  const done = pendingRelogin;
+  const clear = () => {
+    // Deja la promesa viva un segundo para que dos llamadas simultáneas no repitan el login.
+    const timer = setTimeout(() => {
+      if (pendingRelogin === done) pendingRelogin = null;
+    }, 1_000);
+    timer.unref();
+  };
+  done.then(clear, clear);
   return pendingRelogin;
 }
 

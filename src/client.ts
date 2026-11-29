@@ -7,8 +7,8 @@ import { shapeAssignments, shapeContents, shapeCourses, shapeGrades } from "./sh
 
 const TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
-export const MAX_FILE_BYTES = 25 * 1024 * 1024;
-export const MAX_FILES = 20;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_FILES = 20;
 const MAX_TEXT = 8_000;
 
 const FRIENDLY: Record<string, string> = {
