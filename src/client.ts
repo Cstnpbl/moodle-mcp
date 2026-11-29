@@ -96,7 +96,7 @@ export function createClient(
   async function grades(courseid: number) {
     const html = await fetchText(`${base}/grade/report/user/index.php?id=${courseid}`);
     const items = shapeGrades(html);
-    if (items.length === 0 && /class="user-grade"/.test(html)) {
+    if (items.length === 0 && /class="[^"]*user-grade/.test(html)) {
       throw new MoodleError("parse_failed", "No pude leer la tabla de notas del campus (¿cambió el formato?).");
     }
     return items;
@@ -161,7 +161,7 @@ export function createClient(
     try {
       return await (await request(url)).text();
     } catch (err) {
-      if (err instanceof MoodleError) throw err;
+      if (err instanceof MoodleError || err instanceof MoodleAjaxError) throw err;
       throw new MoodleError("network", "No pude leer la respuesta del campus. Probá de nuevo.");
     }
   }

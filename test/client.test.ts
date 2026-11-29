@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createClient, MoodleError } from "../src/client.ts";
-import type { Session } from "../src/session.ts";
+import { MoodleAjaxError, type Session } from "../src/session.ts";
 
 const session: Session = {
   base: "https://campus.test",
@@ -213,6 +213,21 @@ test("una redirección al login se reporta como sesión caducada", async () => {
   await assert.rejects(client.assignments(1), (err: unknown) => err instanceof MoodleError && err.code === "sessionexpired");
 });
 
+test("si el re-login falla, llega el mensaje accionable", async () => {
+  const client = createClient(session, async () => ({
+    ok: true,
+    status: 200,
+    url: "https://campus.test/login/index.php",
+    headers: new Headers(),
+    text: async () => "",
+  }) as unknown as Response, () => {
+    throw new MoodleAjaxError("relogin_failed", "No pude renovar la sesión. Ejecutá `npm run login`.");
+  });
+  await assert.rejects(client.assignments(1), (err: unknown) =>
+    err instanceof MoodleAjaxError && err.code === "relogin_failed" && /npm run login/.test(err.message),
+  );
+});
+
 test("una página del mismo host se acepta", async () => {
   const client = createClient(session, async () => ({
     ok: true,
@@ -284,10 +299,21 @@ test("assignments sin tabla legible es un error", async () => {
 test("grades sin tabla legible es un error", async () => {
   const client = createClient(session, async (input) =>
     String(input).includes("/grade/")
-      ? new Response('<a href="/grade/report/user/index.php">Notas</a><table class="user-grade"><tr><th>Otro</th><th>Formato</th></tr></table>', { status: 200 })
+      ? new Response('<a href="/grade/report/user/index.php">Notas</a><table class="generaltable boxaligncenter user-grade"><tr><th>Otro</th><th>Formato</th></tr></table>', { status: 200 })
       : new Response("", { status: 200 }),
   false);
   await assert.rejects(client.grades(1), /No pude leer la tabla de notas/);
+});
+
+test("grades lee la tabla con la clase real de Moodle 4.5", async () => {
+  const client = createClient(session, async (input) =>
+    String(input).includes("/grade/")
+      ? new Response(`<table class="generaltable boxaligncenter user-grade">
+           <tr><th>Ítem de calificación</th><th>Ponderación calculada</th><th>Calificación</th><th>Rango</th><th>Porcentaje</th><th>Retroalimentación</th></tr>
+           <tr><td>TP 1</td><td>-</td><td>8,00</td><td>0&ndash;10</td><td>80&nbsp;%</td><td>Bien</td></tr></table>`, { status: 200 })
+      : new Response("", { status: 200 }),
+  false);
+  assert.equal((await client.grades(1))[0].grade, "8,00");
 });
 
 test("grades sin tabla de notas devuelve lista vacía", async () => {

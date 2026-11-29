@@ -57,7 +57,7 @@ Reiniciá OpenCode para que cargue el servidor. Si la sesión caduca, se renueva
 
 ## Límites conocidos
 
-- Si el campus cambia el tema o el HTML, `list_assignments` y `get_grades` pueden quedar vacíos; los tests cubren el formato actual.
+- Si el campus cambia el tema o el HTML, `list_assignments` y `get_grades` fallan con un error de formato en lugar de devolver datos vacíos.
 - No descarga módulos `url` (enlaces externos) ni actividades; solo `resource` y `folder`.
 - La sesión caduca cuando el servidor la expira; se renueva sola con la contraseña cifrada. Si eso falla, `npm run login`.
 
