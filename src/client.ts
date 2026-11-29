@@ -118,7 +118,9 @@ export function createClient(
     let sectionHtml = "";
     if (section?.hassummary && sectionUrl) {
       sectionHtml = await fetchText(sectionUrl);
-      summary = clean(block(sectionHtml, 'class="summarytext"')).slice(0, 2_000);
+      const anchor = (new URL(sectionUrl).hash || "").replace(/^#/, "");
+      const scope = anchor ? block(sectionHtml, `id="${anchor}"`) : "";
+      summary = clean(block(scope || sectionHtml, 'class="summarytext"')).slice(0, 2_000);
     }
 
     let body: string;

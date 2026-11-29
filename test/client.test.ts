@@ -281,6 +281,27 @@ test("content lee páginas, etiquetas y el resumen de la sección", async () => 
   assert.equal(label.text, "Texto del aviso");
 });
 
+test("content toma el resumen de su propia sección", async () => {
+  const data = {
+    section: [{ id: "2", title: "Comisión X", sectionurl: "https://campus.test/course/view.php?id=1#section-2", hassummary: true, cmlist: ["9"], visible: true }],
+    cm: [{ id: "9", module: "page", modname: "Página", name: "Guía", sectionid: "2", uservisible: true, url: "https://campus.test/mod/page/view.php?id=9" }],
+  };
+  const client = createClient(session, async (input) => {
+    const url = String(input);
+    if (url.includes("/lib/ajax/")) return ajax(data);
+    if (url.includes("/course/view.php")) {
+      return new Response(
+        '<li id="section-1"><div class="summarytext">Resumen de otra sección</div></li>' +
+        '<li id="section-2"><div class="summarytext">Resumen correcto</div></li>',
+        { status: 200 },
+      );
+    }
+    return new Response('<div role="main">Cuerpo</div>', { status: 200 });
+  }, false);
+  const item = await client.content(1, 9);
+  assert.equal(item.section?.summary, "Resumen correcto");
+});
+
 test("content de un módulo url devuelve el enlace externo", async () => {
   const data = {
     section: [{ id: "1", title: "General", sectionurl: "https://campus.test/course/view.php?id=1&section=0", cmlist: ["9"], visible: true }],
