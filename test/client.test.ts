@@ -154,3 +154,35 @@ test("assignments y grades leen las tablas HTML", async () => {
   assert.equal((await client.assignments(1))[0].name, "TP 1");
   assert.equal((await client.grades(1))[0].grade, "8,00");
 });
+
+test("content lee páginas, etiquetas y el resumen de la sección", async () => {
+  const data = {
+    section: [{
+      id: "1",
+      title: "General",
+      sectionurl: "https://campus.test/course/view.php?id=1&section=0",
+      hassummary: true,
+      cmlist: ["9", "10"],
+      visible: true,
+    }],
+    cm: [
+      { id: "9", module: "page", modname: "Página", name: "Guía", sectionid: "1", uservisible: true, url: "https://campus.test/mod/page/view.php?id=9" },
+      { id: "10", module: "label", modname: "Área de texto", name: "Aviso", sectionid: "1", uservisible: true, url: "https://campus.test/mod/label/view.php?id=10" },
+    ],
+  };
+  const client = createClient(session, async (input) => {
+    const url = String(input);
+    if (url.includes("/lib/ajax/")) return ajax(data);
+    if (url.includes("/course/view.php")) {
+      return new Response('<div class="summarytext"><p>Resumen</p></div><div id="module-10"><p>Texto del aviso</p></div>', { status: 200 });
+    }
+    return new Response('<nav>menú</nav><div role="main"><p>Contenido de la página</p></div>', { status: 200 });
+  }, false);
+
+  const page = await client.content(1, 9);
+  assert.equal(page.text, "Contenido de la página");
+  assert.equal(page.section.summary, "Resumen");
+
+  const label = await client.content(1, 10);
+  assert.equal(label.text, "Texto del aviso");
+});

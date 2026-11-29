@@ -37,6 +37,7 @@ const ENTITIES: Record<string, string> = {
 
 export function clean(html: string): string {
   return html
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ")
     .replace(/<br\s*\/?>/gi, " ")
     .replace(/<[^>]*>/g, " ")
     .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
@@ -48,6 +49,29 @@ export function clean(html: string): string {
     })
     .replace(/\s+/g, " ")
     .trim();
+}
+
+// Devuelve el elemento que contiene el atributo buscado, contando anidados.
+export function block(html: string, needle: string): string {
+  const at = html.indexOf(needle);
+  if (at < 0) return "";
+  const open = html.lastIndexOf("<", at);
+  if (open < 0) return "";
+  const name = /^<([a-z][a-z0-9]*)/i.exec(html.slice(open, open + 20))?.[1];
+  if (!name) return "";
+
+  const tag = new RegExp(`<${name}\\b|</${name}>`, "gi");
+  tag.lastIndex = open;
+  let depth = 0;
+  for (let match; (match = tag.exec(html)); ) {
+    depth += match[0][1] === "/" ? -1 : 1;
+    if (depth === 0) return html.slice(open, tag.lastIndex);
+  }
+  return html.slice(open, open + 20_000);
+}
+
+export function mainText(html: string): string {
+  return clean(block(html, 'role="main"') || block(html, 'id="region-main"'));
 }
 
 export function parseTables(html: string): Table[] {

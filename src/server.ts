@@ -4,7 +4,7 @@ import { MoodleError, type MoodleClient } from "./client.ts";
 import { MoodleAjaxError } from "./session.ts";
 
 export function buildServer(client: MoodleClient): McpServer {
-  const server = new McpServer({ name: "moodle", version: "0.2.0" });
+  const server = new McpServer({ name: "moodle", version: "0.3.0" });
   const readOnly = { readOnlyHint: true };
 
   server.registerTool(
@@ -37,6 +37,26 @@ export function buildServer(client: MoodleClient): McpServer {
     async ({ course_id }) => {
       try {
         return ok(await client.contents(course_id));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_item_content",
+    {
+      description:
+        "Devuelve el texto de un ítem del curso (página, etiqueta, tarea, foro) y el resumen de su sección. Para recursos y carpetas usá download_course_file.",
+      inputSchema: {
+        course_id: z.number().int().positive().describe("Id del curso, de list_courses"),
+        module_id: z.number().int().positive().describe("Id del ítem, de get_course_contents"),
+      },
+      annotations: readOnly,
+    },
+    async ({ course_id, module_id }) => {
+      try {
+        return ok(await client.content(course_id, module_id));
       } catch (err) {
         return fail(err);
       }

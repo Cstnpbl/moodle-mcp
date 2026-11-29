@@ -26,6 +26,8 @@ export class MoodleAjaxError extends Error {
   }
 }
 
+const AUTH_CODES = new Set(["servicerequireslogin", "sessionexpired", "invalidsesskey"]);
+
 export function defaultSessionPath(env: NodeJS.ProcessEnv = process.env): string {
   const local = env.LOCALAPPDATA ?? join(homedir(), ".local", "share");
   return join(local, "moodle-mcp", "session.bin");
@@ -112,12 +114,12 @@ export async function callAjax(
 
   if (first.error) {
     const code = first.exception?.errorcode ?? "error";
-    if ((code === "servicerequireslogin" || code === "sessionexpired") && reloginImpl) {
+    if (AUTH_CODES.has(code) && reloginImpl) {
       const fresh = await reloginImpl();
       Object.assign(session, fresh);
       return callAjax(session, methodname, args, fetchImpl, false);
     }
-    if (code === "servicerequireslogin" || code === "sessionexpired") {
+    if (AUTH_CODES.has(code)) {
       throw new MoodleAjaxError(code, "La sesión caducó. Ejecuta `npm run login`.");
     }
     throw new MoodleAjaxError(code, first.exception?.message ?? code);

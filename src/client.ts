@@ -2,12 +2,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { callAjax, cookieHeader, MoodleAjaxError, relogin, type Session } from "./session.ts";
+import { block, clean, mainText } from "./html.ts";
 import { shapeAssignments, shapeContents, shapeCourses, shapeGrades } from "./shape.ts";
 
 const TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_FILES = 20;
+const MAX_TEXT = 8_000;
 
 const FRIENDLY: Record<string, string> = {
   nopermissions: "Tu cuenta no tiene permiso para eso en ese curso.",
@@ -89,6 +91,47 @@ export function createClient(
     return shapeGrades(await res.text());
   }
 
+  async function content(courseid: number, moduleid: number) {
+    const data = await state(courseid);
+    const cm = (data.cm ?? []).find((item: Record<string, any>) => Number(item.id) === moduleid);
+    if (!cm) throw new MoodleError("not_found", `No encontré el módulo ${moduleid} en el curso ${courseid}.`);
+    if (cm.uservisible === false) throw new MoodleError("not_visible", "Ese ítem no está disponible para tu usuario.");
+
+    const module = String(cm.module ?? "");
+    const type = String(cm.modname ?? module);
+    const name = String(cm.name ?? "");
+    if (module === "resource" || module === "folder") {
+      return { type, name, text: null, hint: "Es un archivo o carpeta: usá download_course_file." };
+    }
+
+    const section = (data.section ?? []).find((item: Record<string, any>) => String(item.id) === String(cm.sectionid));
+    const sectionUrl = section?.sectionurl ? assertCampusUrl(String(section.sectionurl)) : null;
+
+    let summary = "";
+    if (section?.hassummary && sectionUrl) {
+      summary = clean(block(await fetchText(sectionUrl), 'class="summarytext"')).slice(0, 2_000);
+    }
+
+    let body: string;
+    if (module === "label") {
+      if (!sectionUrl) throw new MoodleError("no_content", "Ese ítem no tiene contenido legible.");
+      body = clean(block(await fetchText(sectionUrl), `id="module-${moduleid}"`)).replace(/^Seleccionar actividad\s*/i, "");
+    } else {
+      body = mainText(await fetchText(assertCampusUrl(String(cm.url))));
+    }
+
+    return {
+      type,
+      name,
+      section: { title: String(section?.title ?? ""), summary },
+      text: body.length > MAX_TEXT ? `${body.slice(0, MAX_TEXT)}…` : body,
+    };
+  }
+
+  async function fetchText(url: string): Promise<string> {
+    return (await request(url)).text();
+  }
+
   async function download(courseid: number, moduleid: number) {
     const data = await state(courseid);
     const cm = (data.cm ?? []).find((item: Record<string, any>) => Number(item.id) === moduleid);
@@ -139,7 +182,7 @@ export function createClient(
     return url.href;
   }
 
-  return { listCourses, contents, assignments, grades, download };
+  return { listCourses, contents, assignments, grades, download, content };
 }
 
 export type MoodleClient = ReturnType<typeof createClient>;

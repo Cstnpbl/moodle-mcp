@@ -10,6 +10,7 @@ El campus tiene deshabilitados los web services, así que el servidor usa una **
 | --- | --- |
 | `list_courses` | Cursos en los que estás inscripto (id, nombre). |
 | `get_course_contents` | Secciones e ítems de un curso (id, nombre, tipo, URL). |
+| `get_item_content` | Texto de una página, etiqueta, tarea o foro, y el resumen de su sección. |
 | `list_assignments` | Tareas: tema, fecha de entrega, estado y calificación. |
 | `get_grades` | Ítems de calificación y total del curso. |
 | `download_course_file` | Descarga los archivos de un recurso o carpeta a disco. |

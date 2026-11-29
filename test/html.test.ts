@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clean, column, findTable, parseTables } from "../src/html.ts";
+import { block, clean, column, findTable, mainText, parseTables } from "../src/html.ts";
 
 test("clean quita etiquetas y decodifica entidades", () => {
   assert.equal(clean("<b>Hola</b>&nbsp;mundo &ndash; 0"), "Hola mundo – 0");
@@ -25,4 +25,19 @@ test("findTable y column ubican la tabla y la columna por texto", () => {
   assert.ok(table);
   assert.equal(column(table.headers, /fecha de entrega/i), 2);
   assert.equal(findTable(html, /notas/i), null);
+});
+
+test("clean descarta scripts y estilos", () => {
+  assert.equal(clean('<style>.x{}</style><p>Hola</p><script>alert(1)</script>'), "Hola");
+});
+
+test("block devuelve el div completo aunque tenga anidados", () => {
+  const html = '<div class="a"><div class="b">uno</div>dos</div>tres';
+  assert.equal(block(html, 'class="a"'), '<div class="a"><div class="b">uno</div>dos</div>');
+  assert.equal(block(html, 'class="z"'), "");
+});
+
+test("mainText toma el contenido principal", () => {
+  const html = '<nav>menú</nav><div role="main"><p>Contenido</p><div>más</div></div>';
+  assert.equal(mainText(html), "Contenido más");
 });
