@@ -281,6 +281,18 @@ test("content lee páginas, etiquetas y el resumen de la sección", async () => 
   assert.equal(label.text, "Texto del aviso");
 });
 
+test("content de un módulo url devuelve el enlace externo", async () => {
+  const data = {
+    section: [{ id: "1", title: "General", sectionurl: "https://campus.test/course/view.php?id=1&section=0", cmlist: ["9"], visible: true }],
+    cm: [{ id: "9", module: "url", modname: "Enlace", name: "Zoom", sectionid: "1", uservisible: true, url: "https://zoom.us/j/123" }],
+  };
+  const client = createClient(session, async (input) => (String(input).includes("/lib/ajax/") ? ajax(data) : new Response("", { status: 200 })), false);
+  const item = await client.content(1, 9);
+  assert.equal(item.text, null);
+  assert.equal("section" in item ? item.section?.title : "", "General");
+  assert.match(String("hint" in item ? item.hint : ""), /zoom\.us/);
+});
+
 test("decode no revienta con un string que no es JSON", async () => {
   const client = createClient(session, async () => ajax("no es json"), false);
   assert.deepEqual(await client.contents(1), { sections: [] });

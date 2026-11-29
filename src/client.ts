@@ -98,12 +98,21 @@ export function createClient(
     const module = String(cm.module ?? "");
     const type = String(cm.modname ?? module);
     const name = String(cm.name ?? "");
+    const section = (data.section ?? []).find((item: Record<string, any>) => String(item.id) === String(cm.sectionid));
+    const sectionUrl = section?.sectionurl ? assertCampusUrl(String(section.sectionurl)) : null;
+
     if (module === "resource" || module === "folder") {
       return { type, name, text: null, hint: "Es un archivo o carpeta: usá download_course_file." };
     }
 
-    const section = (data.section ?? []).find((item: Record<string, any>) => String(item.id) === String(cm.sectionid));
-    const sectionUrl = section?.sectionurl ? assertCampusUrl(String(section.sectionurl)) : null;
+    if (module === "url") {
+      return {
+        type, name,
+        section: { title: String(section?.title ?? ""), summary: "" },
+        text: null,
+        hint: `Es un enlace externo: ${String(cm.url ?? "")}`,
+      };
+    }
 
     let summary = "";
     let sectionHtml = "";
