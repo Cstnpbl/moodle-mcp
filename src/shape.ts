@@ -301,6 +301,8 @@ export function shapeDeadlines(args: {
     const duplicate = name.length > 0 && candidates.some((deadline) => {
       const other = normName(deadline.name);
       return (
+        deadline.source === "assignment" &&
+        other.length > 0 &&
         deadline.course.id === event.course.id &&
         Math.abs(Date.parse(deadline.due) - ms) <= 3_600_000 &&
         (other.includes(name) || name.includes(other))
@@ -321,7 +323,7 @@ export function shapeDeadlines(args: {
   const deadlines = candidates.slice(0, args.limit);
 
   const notes: string[] = [];
-  if (skipped > 0) notes.push(`Omití ${skipped} filas con fecha ilegible.`);
+  if (skipped > 0) notes.push(`Omití ${skipped} filas sin fecha o con fecha ilegible.`);
   if (deadlines.length < candidates.length) notes.push(`Mostré ${deadlines.length} de ${candidates.length} vencimientos.`);
 
   return notes.length > 0 ? { deadlines, note: notes.join(" "), skipped } : { deadlines, skipped };

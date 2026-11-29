@@ -199,7 +199,7 @@ test("shapeDeadlines combina, ordena y marca vencidas", () => {
     ["TP 4", "assignment", false],
   ]);
   assert.equal(out.skipped, 1);
-  assert.equal(out.note, "Omití 1 filas con fecha ilegible.");
+  assert.equal(out.note, "Omití 1 filas sin fecha o con fecha ilegible.");
 });
 
 test("shapeDeadlines deduplica solo mismo curso, <=1h y nombre contenido", () => {
@@ -209,6 +209,36 @@ test("shapeDeadlines deduplica solo mismo curso, <=1h y nombre contenido", () =>
   assert.equal(shapeDeadlines(args).deadlines.length, 1);
   assert.equal(shapeDeadlines({ ...args, events: [{ ...events[0], timesort: Date.parse("2026-12-01T21:59:00-03:00") / 1000 }] }).deadlines.length, 2);
   assert.equal(shapeDeadlines({ ...args, events: [{ ...events[0], course: { id: 22, fullname: "Otra" } }] }).deadlines.length, 2);
+});
+
+test("shapeDeadlines no deduplica dos eventos del mismo curso", () => {
+  const events = [
+    { id: 1, name: "Clase 5", timesort: Date.parse("2026-12-01T10:00:00-03:00") / 1000, course: { id: 21, fullname: "Diseño" }, url: null },
+    { id: 2, name: "Clase 5 practica", timesort: Date.parse("2026-12-01T10:30:00-03:00") / 1000, course: { id: 21, fullname: "Diseño" }, url: null },
+  ];
+  const out = shapeDeadlines({
+    now: NOW, daysBack: 7, daysAhead: 30, limit: 50, baseUrl: "https://campus.test",
+    events, assignments: [{ course, items: [] }],
+  });
+  assert.deepEqual(out.deadlines.map(d => d.name), ["Clase 5", "Clase 5 practica"]);
+});
+
+test("shapeDeadlines no deja que una tarea sin nombre tape un evento", () => {
+  const events = [{ id: 1, name: "Clase 5", timesort: Date.parse("2026-12-01T23:00:00-03:00") / 1000, course: { id: 21, fullname: "Diseño" }, url: null }];
+  const out = shapeDeadlines({
+    now: NOW, daysBack: 7, daysAhead: 30, limit: 50, baseUrl: "https://campus.test", events,
+    assignments: [{ course, items: [{ topic: "", name: "***", due: "martes, 1 de diciembre de 2026, 22:30", status: null, grade: null }] }],
+  });
+  assert.deepEqual(out.deadlines.map(d => d.source), ["assignment", "event"]);
+});
+
+test("shapeDeadlines no deja que un evento sin nombre tape una tarea", () => {
+  const events = [{ id: 1, name: "***", timesort: Date.parse("2026-12-01T23:00:00-03:00") / 1000, course: { id: 21, fullname: "Diseño" }, url: null }];
+  const out = shapeDeadlines({
+    now: NOW, daysBack: 7, daysAhead: 30, limit: 50, baseUrl: "https://campus.test", events,
+    assignments: [{ course, items: [{ topic: "", name: "TP 3", due: "martes, 1 de diciembre de 2026, 23:00", status: null, grade: null }] }],
+  });
+  assert.deepEqual(out.deadlines.map(d => d.source), ["assignment", "event"]);
 });
 
 test("shapeDeadlines respeta la ventana y el límite", () => {

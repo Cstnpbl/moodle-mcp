@@ -93,7 +93,7 @@ export function createClient(
     const data = (await ajax(method, {
       ...(courseid === undefined ? {} : { courseid }),
       timesortfrom: Math.floor(Date.now() / 1000),
-      limitnum: max + 1,
+      limitnum: 50,
     })) as { events: unknown[] };
 
     return shapeEvents(data.events, base, max);
@@ -147,7 +147,8 @@ export function createClient(
           ...(courseid === undefined ? {} : { courseid }),
           timesortfrom: Math.floor((now - back * DAY_MS) / 1000),
           timesortto: Math.floor((now + ahead * DAY_MS) / 1000),
-          limitnum: 200,
+          // shortcut: el campus rechaza limitnum > 50; si la ventana tiene más eventos, la cola se pierde — paginar entonces.
+          limitnum: 50,
         },
       )) as { events?: unknown };
       const raw = data?.events;
