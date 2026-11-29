@@ -476,3 +476,36 @@ test("download rehúsa una respuesta HTML", async () => {
     await rm(local, { recursive: true, force: true });
   }
 });
+
+test("upcoming pide todos los cursos por timesort", async () => {
+  const fetched: string[] = [];
+  const client = createClient(session, async (_input, init) => {
+    fetched.push(String(init?.body));
+    return ajax({ events: [{ timesort: 1762300000, course: { id: 1, fullname: "A" }, name: "E" }] });
+  });
+  const out = await client.upcoming();
+  assert.equal(out.events[0].name, "E");
+  assert.match(fetched[0], /core_calendar_get_action_events_by_timesort/);
+  assert.match(fetched[0], /timesortfrom":\d+/);
+});
+
+test("upcoming filtra por curso", async () => {
+  let body = "";
+  const client = createClient(session, async (_input, init) => {
+    body = String(init?.body);
+    return ajax({ events: [] });
+  });
+  await client.upcoming(21, 5);
+  assert.match(body, /core_calendar_get_action_events_by_course/);
+  assert.match(body, /courseid":21/);
+});
+
+test("upcoming pide limit+1 para saber si recorta", async () => {
+  let body = "";
+  const client = createClient(session, async (_input, init) => {
+    body = String(init?.body);
+    return ajax({ events: [] });
+  });
+  await client.upcoming(undefined, 5);
+  assert.match(body, /limitnum":6/);
+});

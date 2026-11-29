@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { callAjax, cookieHeader, MoodleAjaxError, relogin, type Relogin, type Session } from "./session.ts";
 import { block, clean, mainText } from "./html.ts";
-import { shapeAssignments, shapeContents, shapeCourses, shapeGrades } from "./shape.ts";
+import { shapeAssignments, shapeContents, shapeCourses, shapeEvents, shapeGrades } from "./shape.ts";
 
 const TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
@@ -82,6 +82,20 @@ export function createClient(
 
   async function contents(courseid: number) {
     return shapeContents(await state(courseid));
+  }
+
+  async function upcoming(courseid?: number, limit = 20) {
+    const max = Math.min(50, Math.max(1, Math.trunc(limit)));
+    const method = courseid === undefined
+      ? "core_calendar_get_action_events_by_timesort"
+      : "core_calendar_get_action_events_by_course";
+    const data = (await ajax(method, {
+      ...(courseid === undefined ? {} : { courseid }),
+      timesortfrom: Math.floor(Date.now() / 1000),
+      limitnum: max + 1,
+    })) as { events: unknown[] };
+
+    return shapeEvents(data.events, base, max);
   }
 
   async function assignments(courseid: number) {
@@ -230,7 +244,7 @@ export function createClient(
     return url.href;
   }
 
-  return { listCourses, contents, assignments, grades, download, content };
+  return { listCourses, contents, assignments, grades, download, content, upcoming };
 }
 
 export type MoodleClient = ReturnType<typeof createClient>;
