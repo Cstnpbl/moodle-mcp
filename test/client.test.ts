@@ -261,10 +261,19 @@ test("assignments sin tabla legible es un error", async () => {
 test("grades sin tabla legible es un error", async () => {
   const client = createClient(session, async (input) =>
     String(input).includes("/grade/")
-      ? new Response('<a href="/grade/report/user/index.php">Notas</a>', { status: 200 })
+      ? new Response('<a href="/grade/report/user/index.php">Notas</a><table class="user-grade"><tr><th>Otro</th><th>Formato</th></tr></table>', { status: 200 })
       : new Response("", { status: 200 }),
   false);
   await assert.rejects(client.grades(1), /No pude leer la tabla de notas/);
+});
+
+test("grades sin tabla de notas devuelve lista vacía", async () => {
+  const client = createClient(session, async (input) =>
+    String(input).includes("/grade/")
+      ? new Response('<nav><a href="/grade/index.php">Calificaciones</a></nav><p>No hay notas.</p>', { status: 200 })
+      : new Response("", { status: 200 }),
+  false);
+  assert.deepEqual(await client.grades(1), []);
 });
 
 test("content lee páginas, etiquetas y el resumen de la sección", async () => {
