@@ -218,5 +218,15 @@ test("shapeDeadlines respeta la ventana y el límite", () => {
     assignments: [{ course, items: [item("Vieja", "martes, 17 de noviembre de 2026, 10:00"), item("Futura", "martes, 1 de diciembre de 2026, 10:00"), item("Lejana", "jueves, 1 de enero de 2027, 10:00")] }],
   });
   assert.deepEqual(out.deadlines.map(d => d.name), ["Futura"]);
+  assert.equal(out.note, "Mostré 1 de 1 vencimientos.");
+});
+
+test("shapeDeadlines cuenta la nota sobre la ventana antes del límite", () => {
+  const item = (name: string, due: string) => ({ topic: "", name, due, status: null, grade: null });
+  const out = shapeDeadlines({
+    now: NOW, daysBack: 7, daysAhead: 30, limit: 1, baseUrl: "https://campus.test", events: [],
+    assignments: [{ course, items: [item("Primera", "martes, 1 de diciembre de 2026, 10:00"), item("Segunda", "sábado, 5 de diciembre de 2026, 10:00")] }],
+  });
+  assert.deepEqual(out.deadlines.map(d => d.name), ["Primera"]);
   assert.equal(out.note, "Mostré 1 de 2 vencimientos.");
 });

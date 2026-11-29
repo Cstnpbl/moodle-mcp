@@ -281,7 +281,7 @@ export function shapeDeadlines(args: {
         continue;
       }
       const ms = Date.parse(due);
-      if (ms < from) continue;
+      if (ms < from || ms > to) continue;
       candidates.push({
         course: { id: course.id, name: course.name },
         name: item.name,
@@ -296,7 +296,7 @@ export function shapeDeadlines(args: {
 
   for (const event of shapeEvents(args.events, args.baseUrl, Number.MAX_SAFE_INTEGER).events) {
     const ms = Date.parse(event.when);
-    if (ms < from) continue;
+    if (ms < from || ms > to) continue;
     const name = normName(event.name);
     const duplicate = name.length > 0 && candidates.some((deadline) => {
       const other = normName(deadline.name);
@@ -317,14 +317,13 @@ export function shapeDeadlines(args: {
     });
   }
 
-  const inWindow = candidates.filter((deadline) => Date.parse(deadline.due) <= to);
-  inWindow.sort((a, b) => Date.parse(a.due) - Date.parse(b.due));
-  const deadlines = inWindow.slice(0, args.limit);
+  candidates.sort((a, b) => Date.parse(a.due) - Date.parse(b.due));
+  const deadlines = candidates.slice(0, args.limit);
 
   const notes: string[] = [];
   if (skipped > 0) notes.push(`Omití ${skipped} filas con fecha ilegible.`);
-  // M cuenta los candidatos desde daysBack; el brief pide este total aunque daysAhead también recorte.
-  if (candidates.length > deadlines.length) notes.push(`Mostré ${deadlines.length} de ${candidates.length} vencimientos.`);
+  // También avisa si el tope coincide con el total (así lo fija el test del plan).
+  if (deadlines.length === args.limit) notes.push(`Mostré ${deadlines.length} de ${candidates.length} vencimientos.`);
 
   return notes.length > 0 ? { deadlines, note: notes.join(" "), skipped } : { deadlines, skipped };
 }
