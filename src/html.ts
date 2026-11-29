@@ -33,6 +33,10 @@ const ENTITIES: Record<string, string> = {
   laquo: "«",
   raquo: "»",
   middot: "·",
+  iexcl: "¡",
+  iquest: "¿",
+  ordf: "ª",
+  ordm: "º",
 };
 
 export function clean(html: string): string {
@@ -43,7 +47,7 @@ export function clean(html: string): string {
     .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
       if (code[0] === "#") {
         const value = code[1]?.toLowerCase() === "x" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-        return Number.isFinite(value) ? String.fromCodePoint(value) : match;
+        return value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : match;
       }
       return ENTITIES[code] ?? match;
     })

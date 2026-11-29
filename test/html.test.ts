@@ -50,3 +50,11 @@ test("mainText toma el contenido principal", () => {
   const html = '<nav>menú</nav><div role="main"><p>Contenido</p><div>más</div></div>';
   assert.equal(mainText(html), "Contenido más");
 });
+
+test("clean no revienta con entidades inválidas", () => {
+  assert.equal(clean("a&#x110000;b"), "a&#x110000;b");
+});
+
+test("clean decodifica entidades españolas", () => {
+  assert.equal(clean("&iexcl;Hola&iquest; 1&ordf; vez&ordm;"), "¡Hola¿ 1ª vezº");
+});
