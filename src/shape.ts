@@ -35,6 +35,14 @@ export interface Grade {
   feedback: string | null;
 }
 
+export interface UpcomingEvent {
+  when: string;
+  course: { id: number; name: string };
+  name: string;
+  type: string | null;
+  url: string | null;
+}
+
 const MAX_ITEMS = 200;
 
 type Raw = Record<string, any>;
@@ -123,6 +131,37 @@ export function shapeGrades(html: string): Grade[] {
       feedback: pick(cells, feedback),
     }))
     .filter((row) => row.item.length > 0);
+}
+
+export function shapeEvents(events: unknown[], baseUrl: string, limit: number): { events: UpcomingEvent[]; note?: string } {
+  if (!Array.isArray(events)) throw new Error("No pude leer el calendario del campus (¿cambió el formato?).");
+
+  const host = new URL(baseUrl).host;
+  const shaped: UpcomingEvent[] = [];
+
+  for (const raw of events as Raw[]) {
+    let url: string | null = null;
+    if (raw.url) {
+      try {
+        const resolved = new URL(String(raw.url), baseUrl);
+        if (resolved.host !== host) continue;
+        url = resolved.href;
+      } catch {
+        continue;
+      }
+    }
+    shaped.push({
+      when: new Date(Number(raw.timesort) * 1000).toISOString(),
+      course: { id: Number(raw.course?.id), name: String(raw.course?.fullname ?? "") },
+      name: String(raw.name ?? ""),
+      type: String(raw.eventtype || raw.modulename || "") || null,
+      url,
+    });
+  }
+
+  shaped.sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
+  const shown = shaped.slice(0, limit);
+  return shaped.length > limit ? { events: shown, note: `Mostré ${limit} de ${shaped.length} eventos.` } : { events: shown };
 }
 
 function pick(cells: string[], index: number): string | null {

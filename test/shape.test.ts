@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shapeAssignments, shapeContents, shapeCourses, shapeGrades } from "../src/shape.ts";
+import { shapeAssignments, shapeContents, shapeCourses, shapeEvents, shapeGrades } from "../src/shape.ts";
 
 test("shapeCourses normaliza id y nombres", () => {
   const courses = shapeCourses({
@@ -78,4 +78,37 @@ test("shapeGrades omite filas de categoría y normaliza guiones", () => {
   assert.deepEqual(shapeGrades(html), [
     { item: "TP 1", weight: null, grade: "8,00", range: "0–10", percentage: "80 %", feedback: "Bien" },
   ]);
+});
+
+test("shapeEvents ordena por fecha y arma ISO", () => {
+  const raw = [
+    { timesort: 1762400000, course: { id: 2, fullname: "B" }, name: "B", eventtype: "assign" },
+    { timesort: 1762300000, course: { id: 1, fullname: "A" }, name: "A", modulename: "quiz" },
+  ];
+  const out = shapeEvents(raw, "https://campus.test", 20);
+  assert.deepEqual(out.events.map((e) => e.name), ["A", "B"]);
+  assert.equal(out.events[0].type, "quiz");
+  assert.match(out.events[0].when, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(out.note, undefined);
+});
+
+test("shapeEvents recorta con note cuando hay más", () => {
+  const raw = Array.from({ length: 3 }, (_, i) => ({ timesort: 1762300000 + i, course: { id: 1, fullname: "A" }, name: `E${i}` }));
+  const out = shapeEvents(raw, "https://campus.test", 2);
+  assert.equal(out.events.length, 2);
+  assert.equal(out.note, "Mostré 2 de 3 eventos.");
+});
+
+test("shapeEvents descarta URLs de otro host", () => {
+  const raw = [
+    { timesort: 1762300000, course: { id: 1, fullname: "A" }, name: "ok", url: "/mod/assign/view.php?id=1" },
+    { timesort: 1762300001, course: { id: 1, fullname: "A" }, name: "malo", url: "https://otro.test/x" },
+  ];
+  const out = shapeEvents(raw, "https://campus.test", 20);
+  assert.deepEqual(out.events.map((e) => e.name), ["ok"]);
+  assert.equal(out.events[0].url, "https://campus.test/mod/assign/view.php?id=1");
+});
+
+test("shapeEvents lanza parse_failed con forma inesperada", () => {
+  assert.throws(() => shapeEvents({ nope: true } as never, "https://campus.test", 20), /No pude leer el calendario del campus/);
 });
