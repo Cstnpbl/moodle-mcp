@@ -155,7 +155,7 @@ export function createClient(
     }
     if (urls.length === 0) throw new MoodleError("no_files", "Ese módulo no tiene archivos descargables.");
 
-    const dir = join(dataDir(), "files", String(courseid));
+    const dir = join(dataDir(), "files", String(courseid), String(moduleid));
     await mkdir(dir, { recursive: true });
 
     const files: Array<{ name: string; path: string; bytes: number }> = [];
@@ -172,7 +172,7 @@ export function createClient(
       if (body.length > MAX_FILE_BYTES) throw new MoodleError("too_large", "El archivo supera 25 MB.");
 
       const name = uniqueName(safeName(fileName(finalUrl) || String(cm.name ?? "archivo")), used);
-      used.add(name);
+      used.add(name.toLowerCase());
       const path = join(dir, name);
       await writeFile(path, body);
       files.push({ name, path, bytes: body.length });
@@ -204,12 +204,12 @@ export function safeName(name: string): string {
 }
 
 function uniqueName(name: string, used: Set<string>): string {
-  if (!used.has(name)) return name;
+  if (!used.has(name.toLowerCase())) return name;
   const dot = name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name;
   const ext = dot > 0 ? name.slice(dot) : "";
   let n = 2;
-  while (used.has(`${stem}-${n}${ext}`)) n++;
+  while (used.has(`${stem}-${n}${ext}`.toLowerCase())) n++;
   return `${stem}-${n}${ext}`;
 }
 

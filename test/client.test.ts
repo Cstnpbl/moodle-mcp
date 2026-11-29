@@ -68,6 +68,7 @@ test("download guarda el PDF del recurso y sanea el nombre", async () => {
 
     const result = await client.download(1, 9);
     assert.equal(result.files[0].name, "Guia A.pdf");
+    assert.match(result.dir, /files[\\/]1[\\/]9$/);
     assert.equal(await readFile(result.files[0].path, "utf8"), "%PDF-1.4");
   } finally {
     process.env.LOCALAPPDATA = previous;
@@ -158,6 +159,47 @@ test("download rechaza enlaces fuera del campus", async () => {
     return new Response('<a href="https://evil.test/pluginfile.php/2/x.pdf">x</a>', { status: 200 });
   });
   await assert.rejects(client.download(1, 5), (err: unknown) => err instanceof MoodleError && err.code === "unsafe_url");
+});
+
+test("download no pisa nombres que solo difieren en mayúsculas", async () => {
+  const local = await mkdtemp(join(tmpdir(), "moodle-mcp-"));
+  const previous = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = local;
+  try {
+    const client = createClient(session, async (input) => {
+      const url = String(input);
+      if (url.includes("/lib/ajax/")) return ajax(JSON.stringify(state({ id: "5", module: "folder", url: "https://campus.test/mod/folder/view.php?id=5" })));
+      if (url.includes("/mod/folder/")) {
+        return new Response(
+          '<a href="https://campus.test/pluginfile.php/2/mod_folder/content/0/a.pdf">a</a>' +
+            '<a href="https://campus.test/pluginfile.php/2/mod_folder/content/1/A.pdf">b</a>',
+          { status: 200 },
+        );
+      }
+      return file(url, Buffer.from(url.includes("/0/") ? "uno" : "dos"));
+    });
+
+    const result = await client.download(1, 5);
+    assert.deepEqual(result.files.map((item) => item.name), ["a.pdf", "A-2.pdf"]);
+  } finally {
+    process.env.LOCALAPPDATA = previous;
+    await rm(local, { recursive: true, force: true });
+  }
+});
+
+test("un HTTP 500 se explica en vez de ser inesperado", async () => {
+  const client = createClient(session, async () => new Response("boom", { status: 500 }), false);
+  await assert.rejects(client.listCourses(), /El campus respondió HTTP 500/);
+});
+
+test("un fallo de red se explica", async () => {
+  const client = createClient(session, async () => { throw new TypeError("fetch failed"); }, false);
+  await assert.rejects(client.listCourses(), /No pude contactar el campus/);
+});
+
+test("una respuesta HTML no revienta el parseo AJAX", async () => {
+  const client = createClient(session, async () => new Response("<html>login</html>", { status: 200 }), false);
+  await assert.rejects(client.listCourses(), /respuesta inválida/);
 });
 
 test("una redirección al login se reporta como sesión caducada", async () => {

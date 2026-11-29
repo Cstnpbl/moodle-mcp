@@ -159,20 +159,30 @@ export async function callAjax(
   reloginImpl: Relogin | false = relogin,
 ): Promise<any> {
   const url = `${session.base}/lib/ajax/service.php?sesskey=${encodeURIComponent(session.sesskey)}`;
-  const res = await fetchImpl(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Cookie: cookieHeader(session) },
-    body: JSON.stringify([{ index: 0, methodname, args }]),
-    redirect: "error",
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!res.ok) throw new Error(`El campus respondió HTTP ${res.status}.`);
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookieHeader(session) },
+      body: JSON.stringify([{ index: 0, methodname, args }]),
+      redirect: "error",
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new MoodleAjaxError("network", "No pude contactar el campus. Revisa tu conexión.");
+  }
+  if (!res.ok) throw new MoodleAjaxError(`http_${res.status}`, `El campus respondió HTTP ${res.status}.`);
 
-  const payload = (await res.json()) as Array<{
+  let payload: Array<{
     error?: boolean;
     exception?: { errorcode?: string; message?: string };
     data?: unknown;
   }>;
+  try {
+    payload = (await res.json()) as typeof payload;
+  } catch {
+    throw new MoodleAjaxError("bad_response", "El campus devolvió una respuesta inválida. Si persiste, ejecuta `npm run login`.");
+  }
   const first = payload[0];
   if (!first) throw new Error("Respuesta AJAX vacía.");
 

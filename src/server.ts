@@ -105,7 +105,7 @@ export function buildServer(client: MoodleClient): McpServer {
         course_id: z.number().int().positive().describe("Id del curso, de list_courses"),
         module_id: z.number().int().positive().describe("Id del ítem, de get_course_contents"),
       },
-      annotations: readOnly,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     async ({ course_id, module_id }) => {
       try {

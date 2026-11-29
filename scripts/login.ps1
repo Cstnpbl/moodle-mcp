@@ -44,6 +44,12 @@ if (-not $sesskey) {
   throw 'Login fallido: el campus no devolvió sesskey. Revisa usuario y contraseña.'
 }
 
+# Moodle entrega sesskey y cookies también a invitados: hay que probar que la sesión sirve.
+$check = Invoke-WebRequest -Uri "$base/lib/ajax/service.php?sesskey=$sesskey" -Method Post -WebSession $session -UseBasicParsing -ContentType 'application/json' -Body '[{"index":0,"methodname":"core_course_get_enrolled_courses_by_timeline_classification","args":{"classification":"all","limit":1,"offset":0}}]'
+if ($check.Content -match 'servicerequireslogin|invalidsesskey') {
+  throw 'Usuario o contraseña incorrectos, o la cuenta está bloqueada.'
+}
+
 $cookies = @($session.Cookies.GetCookies([uri]$base) | ForEach-Object {
   [ordered]@{ name = $_.Name; value = $_.Value }
 })
