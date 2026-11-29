@@ -249,6 +249,24 @@ test("assignments y grades leen las tablas HTML", async () => {
   assert.equal((await client.grades(1))[0].grade, "8,00");
 });
 
+test("assignments sin tabla legible es un error", async () => {
+  const client = createClient(session, async (input) =>
+    String(input).includes("/mod/assign/")
+      ? new Response('<a href="https://campus.test/mod/assign/view.php?id=9">TP</a><table><tr><th>Otro</th><th>Formato</th></tr></table>', { status: 200 })
+      : new Response("", { status: 200 }),
+  false);
+  await assert.rejects(client.assignments(1), /No pude leer la tabla de tareas/);
+});
+
+test("grades sin tabla legible es un error", async () => {
+  const client = createClient(session, async (input) =>
+    String(input).includes("/grade/")
+      ? new Response('<a href="/grade/report/user/index.php">Notas</a>', { status: 200 })
+      : new Response("", { status: 200 }),
+  false);
+  await assert.rejects(client.grades(1), /No pude leer la tabla de notas/);
+});
+
 test("content lee páginas, etiquetas y el resumen de la sección", async () => {
   const data = {
     section: [{
