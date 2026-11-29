@@ -67,7 +67,9 @@ $payload = [ordered]@{
 $blob = [Security.Cryptography.ProtectedData]::Protect(
   [Text.Encoding]::UTF8.GetBytes($payload), $null, 'CurrentUser'
 )
-[IO.File]::WriteAllBytes((Join-Path $dir 'session.bin'), $blob)
+# Escritura atómica: si el proceso muere a mitad, session.bin sigue intacto.
+[IO.File]::WriteAllBytes((Join-Path $dir 'session.bin.tmp'), $blob)
+Move-Item -Force (Join-Path $dir 'session.bin.tmp') (Join-Path $dir 'session.bin')
 
 if (-not $Auto) {
   $credPayload = [ordered]@{ base = $base; username = $user; password = $pass } |

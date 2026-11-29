@@ -118,6 +118,22 @@ async function staleLock(lock: string): Promise<boolean> {
   }
 }
 
+export function parseSession(json: string): Session {
+  const damaged = "La sesión guardada está dañada. Ejecuta `npm run login` de nuevo.";
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw new Error(damaged);
+  }
+  const session = parsed as Session;
+  const valid =
+    typeof session?.base === "string" && session.base.startsWith("https://") &&
+    typeof session?.sesskey === "string" && Array.isArray(session?.cookies);
+  if (!valid) throw new Error(damaged);
+  return session;
+}
+
 export async function loadSession(path = defaultSessionPath()): Promise<Session> {
   if (process.platform !== "win32") throw new Error("La sesión guardada usa DPAPI, solo disponible en Windows.");
   try {
@@ -144,7 +160,7 @@ export async function loadSession(path = defaultSessionPath()): Promise<Session>
   }
   if (!json) throw new Error("No pude descifrar la sesión. Vuelve a ejecutar `npm run login`.");
 
-  return JSON.parse(json) as Session;
+  return parseSession(json);
 }
 
 export function cookieHeader(session: Session): string {
