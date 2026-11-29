@@ -322,8 +322,7 @@ export function shapeDeadlines(args: {
 
   const notes: string[] = [];
   if (skipped > 0) notes.push(`Omití ${skipped} filas con fecha ilegible.`);
-  // También avisa si el tope coincide con el total (así lo fija el test del plan).
-  if (deadlines.length === args.limit) notes.push(`Mostré ${deadlines.length} de ${candidates.length} vencimientos.`);
+  if (deadlines.length < candidates.length) notes.push(`Mostré ${deadlines.length} de ${candidates.length} vencimientos.`);
 
   return notes.length > 0 ? { deadlines, note: notes.join(" "), skipped } : { deadlines, skipped };
 }
