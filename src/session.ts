@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
-import { access } from "node:fs/promises";
+import { access, mkdir, open, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
@@ -33,25 +34,83 @@ export function defaultSessionPath(env: NodeJS.ProcessEnv = process.env): string
   return join(local, "moodle-mcp", "session.bin");
 }
 
+export type Relogin = (stale: Session) => Promise<Session>;
+
 let pendingRelogin: Promise<Session> | null = null;
 
 // Renueva la sesión con la contraseña cifrada que guarda `npm run login`.
-export function relogin(env: NodeJS.ProcessEnv = process.env): Promise<Session> {
+// Varios procesos de OpenCode comparten session.bin: el lock y la relectura evitan logins en cadena.
+export function relogin(stale: Session, env: NodeJS.ProcessEnv = process.env): Promise<Session> {
   if (pendingRelogin) return pendingRelogin;
   const script = fileURLToPath(new URL("../scripts/login.ps1", import.meta.url));
-  pendingRelogin = (async () => {
-    try {
+  pendingRelogin = renewSession(stale, defaultSessionPath(env), {
+    login: async () => {
       await execFileAsync(
         "powershell.exe",
         ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Auto"],
         { env, windowsHide: true, timeout: 90_000 },
       );
-      return await loadSession(defaultSessionPath(env));
-    } finally {
-      pendingRelogin = null;
-    }
-  })();
+    },
+  });
+  pendingRelogin.then(
+    () => (pendingRelogin = null),
+    () => (pendingRelogin = null),
+  );
   return pendingRelogin;
+}
+
+export async function renewSession(
+  stale: Session,
+  path: string,
+  deps: { login: () => Promise<void>; read?: (path: string) => Promise<Session> },
+): Promise<Session> {
+  const read = deps.read ?? loadSession;
+  const lock = join(dirname(path), "login.lock");
+  await mkdir(dirname(path), { recursive: true });
+
+  const refreshed = async (): Promise<Session | null> => {
+    const disk = await read(path).catch(() => null);
+    return disk && Date.parse(disk.savedAt) > Date.parse(stale.savedAt) ? disk : null;
+  };
+
+  for (let attempt = 0; attempt < 40; attempt++) {
+    let handle;
+    try {
+      handle = await open(lock, "wx");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      const fresh = await refreshed();
+      if (fresh) return fresh;
+      if (await staleLock(lock)) continue;
+      await delay(150);
+      continue;
+    }
+    try {
+      const fresh = await refreshed();
+      if (fresh) return fresh;
+      try {
+        await deps.login();
+      } catch {
+        throw new MoodleAjaxError("relogin_failed", "No pude renovar la sesión. Ejecutá `npm run login`.");
+      }
+      return await read(path);
+    } finally {
+      await handle.close();
+      await rm(lock, { force: true });
+    }
+  }
+  throw new MoodleAjaxError("relogin_busy", "Otro proceso está renovando la sesión. Probá de nuevo en unos segundos.");
+}
+
+async function staleLock(lock: string): Promise<boolean> {
+  try {
+    const info = await stat(lock);
+    if (Date.now() - info.mtimeMs < 120_000) return false;
+    await rm(lock, { force: true });
+    return true;
+  } catch {
+    return true;
+  }
 }
 
 export async function loadSession(path = defaultSessionPath()): Promise<Session> {
@@ -92,7 +151,7 @@ export async function callAjax(
   methodname: string,
   args: Record<string, unknown> = {},
   fetchImpl: typeof fetch = fetch,
-  reloginImpl: (() => Promise<Session>) | false = relogin,
+  reloginImpl: Relogin | false = relogin,
 ): Promise<any> {
   const url = `${session.base}/lib/ajax/service.php?sesskey=${encodeURIComponent(session.sesskey)}`;
   const res = await fetchImpl(url, {
@@ -115,7 +174,7 @@ export async function callAjax(
   if (first.error) {
     const code = first.exception?.errorcode ?? "error";
     if (AUTH_CODES.has(code) && reloginImpl) {
-      const fresh = await reloginImpl();
+      const fresh = await reloginImpl(session);
       Object.assign(session, fresh);
       return callAjax(session, methodname, args, fetchImpl, false);
     }

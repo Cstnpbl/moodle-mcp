@@ -48,6 +48,17 @@ test("shapeAssignments lee tema, fecha, entrega y nota", () => {
   ]);
 });
 
+test("shapeAssignments ubica las columnas por encabezado, no por posición", () => {
+  const html = `
+    <table>
+      <tr><th>Tareas</th><th>Fecha de entrega</th><th>Tema</th></tr>
+      <tr><td>TP 2</td><td>20/10</td><td>Unidad 2</td></tr>
+    </table>`;
+  assert.deepEqual(shapeAssignments(html), [
+    { topic: "Unidad 2", name: "TP 2", due: "20/10", status: null, grade: null },
+  ]);
+});
+
 test("shapeGrades omite filas de categoría y normaliza guiones", () => {
   const html = `
     <table>

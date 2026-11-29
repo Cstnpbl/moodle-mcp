@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { callAjax, cookieHeader, MoodleAjaxError, relogin, type Session } from "./session.ts";
+import { callAjax, cookieHeader, MoodleAjaxError, relogin, type Relogin, type Session } from "./session.ts";
 import { block, clean, mainText } from "./html.ts";
 import { shapeAssignments, shapeContents, shapeCourses, shapeGrades } from "./shape.ts";
 
@@ -29,7 +29,7 @@ export class MoodleError extends Error {
 export function createClient(
   session: Session,
   fetchImpl: typeof fetch = fetch,
-  reloginImpl: (() => Promise<Session>) | false = relogin,
+  reloginImpl: Relogin | false = relogin,
 ) {
   const base = session.base.replace(/\/+$/, "");
   const baseHost = new URL(base).host;
@@ -60,7 +60,7 @@ export function createClient(
     if (!res.ok) throw new MoodleError(`http_${res.status}`, `El campus respondió HTTP ${res.status}.`);
     if (res.url && new URL(res.url).pathname.startsWith("/login/")) {
       if (reloginImpl && retry) {
-        const fresh = await reloginImpl();
+        const fresh = await reloginImpl(session);
         Object.assign(session, fresh);
         return request(url, timeoutMs, false);
       }
@@ -155,6 +155,7 @@ export function createClient(
     await mkdir(dir, { recursive: true });
 
     const files: Array<{ name: string; path: string; bytes: number }> = [];
+    const used = new Set<string>();
     for (const url of urls.slice(0, MAX_FILES)) {
       const res = await request(url, DOWNLOAD_TIMEOUT_MS);
       const finalUrl = res.url ? new URL(res.url) : new URL(url);
@@ -166,7 +167,8 @@ export function createClient(
       const body = Buffer.from(await res.arrayBuffer());
       if (body.length > MAX_FILE_BYTES) throw new MoodleError("too_large", "El archivo supera 25 MB.");
 
-      const name = safeName(fileName(finalUrl) || String(cm.name ?? "archivo"));
+      const name = uniqueName(safeName(fileName(finalUrl) || String(cm.name ?? "archivo")), used);
+      used.add(name);
       const path = join(dir, name);
       await writeFile(path, body);
       files.push({ name, path, bytes: body.length });
@@ -191,6 +193,16 @@ export function safeName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "";
   const cleaned = base.replace(/[<>:"|?*\u0000-\u001f]/g, "_").replace(/^\.+/, "").trim();
   return (cleaned || "archivo").slice(0, 120);
+}
+
+function uniqueName(name: string, used: Set<string>): string {
+  if (!used.has(name)) return name;
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : "";
+  let n = 2;
+  while (used.has(`${stem}-${n}${ext}`)) n++;
+  return `${stem}-${n}${ext}`;
 }
 
 function fileName(url: URL): string {

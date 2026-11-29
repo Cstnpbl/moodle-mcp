@@ -86,14 +86,16 @@ export function shapeAssignments(html: string): Assignment[] {
   const table = findTable(html, /fecha de entrega|due date/i);
   if (!table) return [];
 
+  const topic = column(table.headers, /^tema$/i, /^topic$/i);
+  const title = column(table.headers, /^tareas?$/i, /^assignments?$/i);
   const due = column(table.headers, /fecha de entrega/i, /due date/i);
   const status = column(table.headers, /^entrega$/i, /^submission$/i);
   const grade = column(table.headers, /^calificación$/i, /^grade$/i);
 
   return table.rows
     .map((cells) => ({
-      topic: cells[0] ?? "",
-      name: cells[1] ?? "",
+      topic: cells[topic] ?? cells[0] ?? "",
+      name: cells[title] ?? cells[1] ?? "",
       due: pick(cells, due),
       status: pick(cells, status),
       grade: pick(cells, grade),

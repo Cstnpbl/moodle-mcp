@@ -98,6 +98,33 @@ test("download de carpeta sigue los enlaces pluginfile", async () => {
   }
 });
 
+test("download de carpeta no pisa dos archivos con el mismo nombre", async () => {
+  const local = await mkdtemp(join(tmpdir(), "moodle-mcp-"));
+  const previous = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = local;
+  try {
+    const client = createClient(session, async (input) => {
+      const url = String(input);
+      if (url.includes("/lib/ajax/")) return ajax(JSON.stringify(state({ id: "5", module: "folder", url: "https://campus.test/mod/folder/view.php?id=5" })));
+      if (url.includes("/mod/folder/")) {
+        return new Response(
+          '<a href="https://campus.test/pluginfile.php/2/mod_folder/content/0/a.pdf">a</a>' +
+            '<a href="https://campus.test/pluginfile.php/2/mod_folder/content/1/a.pdf">b</a>',
+          { status: 200 },
+        );
+      }
+      return file(url, Buffer.from(url.includes("/0/") ? "uno" : "dos"));
+    });
+
+    const result = await client.download(1, 5);
+    assert.deepEqual(result.files.map((item) => item.name), ["a.pdf", "a-2.pdf"]);
+    assert.equal(await readFile(result.files[1].path, "utf8"), "dos");
+  } finally {
+    process.env.LOCALAPPDATA = previous;
+    await rm(local, { recursive: true, force: true });
+  }
+});
+
 test("download rechaza enlaces fuera del campus", async () => {
   const client = createClient(session, async (input) => {
     if (String(input).includes("/lib/ajax/")) {
