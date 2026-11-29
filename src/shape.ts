@@ -150,8 +150,10 @@ export function shapeEvents(events: unknown[], baseUrl: string, limit: number): 
         continue;
       }
     }
+    const date = new Date(Number(raw.timesort) * 1000);
+    if (Number.isNaN(date.getTime())) throw new Error("No pude leer el calendario del campus (¿cambió el formato?).");
     shaped.push({
-      when: new Date(Number(raw.timesort) * 1000).toISOString(),
+      when: isoLocal(date),
       course: { id: Number(raw.course?.id), name: String(raw.course?.fullname ?? "") },
       name: String(raw.name ?? ""),
       type: String(raw.eventtype || raw.modulename || "") || null,
@@ -162,6 +164,18 @@ export function shapeEvents(events: unknown[], baseUrl: string, limit: number): 
   shaped.sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
   const shown = shaped.slice(0, limit);
   return shaped.length > limit ? { events: shown, note: `Mostré ${limit} de ${shaped.length} eventos.` } : { events: shown };
+}
+
+function isoLocal(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const offset = -date.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  const abs = Math.abs(offset);
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
+    `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+  );
 }
 
 function pick(cells: string[], index: number): string | null {

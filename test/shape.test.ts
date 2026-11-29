@@ -88,7 +88,7 @@ test("shapeEvents ordena por fecha y arma ISO", () => {
   const out = shapeEvents(raw, "https://campus.test", 20);
   assert.deepEqual(out.events.map((e) => e.name), ["A", "B"]);
   assert.equal(out.events[0].type, "quiz");
-  assert.match(out.events[0].when, /^\d{4}-\d{2}-\d{2}T/);
+  assert.match(out.events[0].when, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
   assert.equal(out.note, undefined);
 });
 
@@ -111,4 +111,8 @@ test("shapeEvents descarta URLs de otro host", () => {
 
 test("shapeEvents lanza parse_failed con forma inesperada", () => {
   assert.throws(() => shapeEvents({ nope: true } as never, "https://campus.test", 20), /No pude leer el calendario del campus/);
+  assert.throws(
+    () => shapeEvents([{ timesort: "no-es-numero" }], "https://campus.test", 20),
+    /No pude leer el calendario del campus/,
+  );
 });
