@@ -701,6 +701,35 @@ test("deadlines conserva las tareas si el calendario viene mal formado", async (
   assert.deepEqual(out.errors, [{ course_id: null, message: "No pude leer el calendario del campus (¿cambió el formato?)." }]);
 });
 
+test("deadlines pagina el calendario cuando hay más de 50 eventos", async () => {
+  const base = Math.floor((Date.now() + 86_400_000) / 1000);
+  const bodies: string[] = [];
+  const client = createClient(session, async (_input, init) => {
+    const body = String(init?.body);
+    if (body.includes("core_course_get_enrolled_courses")) return ajax({ courses: [] });
+    if (body.includes("core_calendar")) {
+      bodies.push(body);
+      const from = Number(/"timesortfrom":(\d+)/.exec(body)?.[1]);
+      const events = Array.from({ length: 51 }, (_, i) => ({
+        id: i + 1,
+        timesort: base + i,
+        course: { id: 9, fullname: "Aula" },
+        name: `Evento ${i + 1}`,
+      }))
+        .filter((event) => event.timesort >= from)
+        .slice(0, 50);
+      return ajax({ events });
+    }
+    return new Response("boom", { status: 500 });
+  }, false);
+
+  const out = await client.deadlines(undefined, 7, 30, 100);
+  assert.equal(out.deadlines.length, 51);
+  assert.equal(out.deadlines[50].name, "Evento 51");
+  assert.equal(bodies.length, 2);
+  assert.match(bodies[1], new RegExp(`"timesortfrom":${base + 50}`));
+});
+
 function forumClient(cm: Record<string, unknown>[]) {
   return createClient(session, async (input) => {
     const url = String(input);

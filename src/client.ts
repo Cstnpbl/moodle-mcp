@@ -5,6 +5,7 @@ import { block, clean, mainText } from "./html.ts";
 import { shapeAssignments, shapeContents, shapeCourses, shapeDeadlines, shapeEvents, shapeGrades, shapePost, type Announcement, type Assignment } from "./shape.ts";
 
 const DAY_MS = 86_400_000;
+const MAX_CALENDAR_PAGES = 20;
 const TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -140,22 +141,39 @@ export function createClient(
 
     let events: unknown[] = [];
     let calendarError: unknown = null;
+    let calendarTruncated = false;
     try {
-      const data = (await ajax(
-        courseid === undefined ? "core_calendar_get_action_events_by_timesort" : "core_calendar_get_action_events_by_course",
-        {
+      const method = courseid === undefined ? "core_calendar_get_action_events_by_timesort" : "core_calendar_get_action_events_by_course";
+      const from = Math.floor((now - back * DAY_MS) / 1000);
+      const to = Math.floor((now + ahead * DAY_MS) / 1000);
+      const found = new Map<string, Record<string, unknown>>();
+      let cursor = from;
+      let page = 0;
+      // El campus rechaza limitnum > 50: se pagina por fecha hasta agotar la ventana o el tope de páginas.
+      for (; page < MAX_CALENDAR_PAGES; page++) {
+        const data = (await ajax(method, {
           ...(courseid === undefined ? {} : { courseid }),
-          timesortfrom: Math.floor((now - back * DAY_MS) / 1000),
-          timesortto: Math.floor((now + ahead * DAY_MS) / 1000),
-          // shortcut: el campus rechaza limitnum > 50; si la ventana tiene más eventos, la cola se pierde — paginar entonces.
+          timesortfrom: cursor,
+          timesortto: to,
           limitnum: 50,
-        },
-      )) as { events?: unknown };
-      const raw = data?.events;
-      if (!Array.isArray(raw) || raw.some((event) => !Number.isFinite(Number(event?.timesort)))) {
-        throw new MoodleError("parse_failed", "No pude leer el calendario del campus (¿cambió el formato?).");
+        })) as { events?: unknown };
+        const raw = data?.events;
+        if (!Array.isArray(raw) || raw.some((event) => !Number.isFinite(Number(event?.timesort)))) {
+          throw new MoodleError("parse_failed", "No pude leer el calendario del campus (¿cambió el formato?).");
+        }
+        let fresh = 0;
+        for (const event of raw as Record<string, unknown>[]) {
+          const key = `${event.id}|${event.timesort}|${event.name}`;
+          if (found.has(key)) continue;
+          found.set(key, event);
+          fresh++;
+        }
+        if (raw.length < 50 || fresh === 0) break;
+        cursor = Math.max(...raw.map((event) => Number(event.timesort))) + 1;
+        if (cursor > to) break;
       }
-      events = raw;
+      calendarTruncated = page === MAX_CALENDAR_PAGES;
+      events = [...found.values()];
     } catch (err) {
       calendarError = err;
     }
@@ -166,9 +184,12 @@ export function createClient(
     errors.sort((a, b) => (a.course_id ?? Number.MAX_SAFE_INTEGER) - (b.course_id ?? Number.MAX_SAFE_INTEGER));
 
     const shaped = shapeDeadlines({ now, daysBack: back, daysAhead: ahead, limit: max, assignments: sources, events, baseUrl: base });
+    const note = [shaped.note, calendarTruncated ? "El calendario tiene más eventos de los que puedo leer." : null]
+      .filter(Boolean)
+      .join(" ");
     return {
       deadlines: shaped.deadlines,
-      ...(shaped.note ? { note: shaped.note } : {}),
+      ...(note ? { note } : {}),
       ...(errors.length > 0 ? { errors } : {}),
     };
   }
