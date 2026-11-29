@@ -3,6 +3,7 @@
   "version": "0.3.0",
   "private": true,
   "type": "module",
+  "engines": { "node": ">=24" },
   "description": "Read-only MCP server for Moodle: courses, materials, assignments and grades.",
   "license": "MIT",
   "scripts": {
