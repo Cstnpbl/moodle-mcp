@@ -118,7 +118,10 @@ export function createClient(
     let sectionHtml = "";
     if (section?.hassummary && sectionUrl) {
       sectionHtml = await fetchText(sectionUrl);
-      const anchor = (new URL(sectionUrl).hash || "").replace(/^#/, "");
+      // Moodle manda la sección como `&section=N`; el ancla `#section-N` es la alternativa.
+      const url = new URL(sectionUrl);
+      const num = url.searchParams.get("section");
+      const anchor = url.hash.replace(/^#/, "") || (num !== null ? `section-${num}` : "");
       const scope = anchor ? block(sectionHtml, `id="${anchor}"`) : "";
       summary = clean(block(scope || sectionHtml, 'class="summarytext"')).slice(0, 2_000);
     }
