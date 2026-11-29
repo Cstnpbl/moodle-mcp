@@ -26,6 +26,16 @@ export interface Assignment {
   grade: string | null;
 }
 
+export interface Deadline {
+  course: { id: number; name: string };
+  name: string;
+  due: string;
+  source: "assignment" | "event";
+  overdue: boolean;
+  status?: string | null;
+  url: string | null;
+}
+
 export interface Grade {
   item: string;
   weight: string | null;
@@ -193,6 +203,59 @@ export function shapePost(html: string, max = 4000): Announcement {
   if (subject && text.startsWith(`${subject} `)) text = text.slice(subject.length + 1);
 
   return { subject, author, when: time?.[1] || null, text: text.slice(0, max), truncated: text.length > max };
+}
+
+const MONTHS: Record<string, number> = {
+  enero: 0,
+  febrero: 1,
+  marzo: 2,
+  abril: 3,
+  mayo: 4,
+  junio: 5,
+  julio: 6,
+  agosto: 7,
+  septiembre: 8,
+  octubre: 9,
+  noviembre: 10,
+  diciembre: 11,
+};
+
+export function parseSpanishDue(text: string | null): string | null {
+  if (!text) return null;
+  const m = /^(?:[a-záéíóúñ]+,\s*)?(\d{1,2}) de ([a-záéíóú]+) de (\d{4}), (\d{1,2}):(\d{2})$/i.exec(text.trim());
+  if (!m) return null;
+
+  const month = MONTHS[m[2].normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()];
+  if (month === undefined) return null;
+  const day = Number(m[1]);
+  const year = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+
+  // Validar componentes en UTC rechaza 31/02 y horas fuera de rango.
+  const check = new Date(Date.UTC(year, month, day, hour, minute));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month ||
+    check.getUTCDate() !== day ||
+    check.getUTCHours() !== hour ||
+    check.getUTCMinutes() !== minute
+  ) {
+    return null;
+  }
+
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${year}-${pad(month + 1)}-${pad(day)}T${pad(hour)}:${pad(minute)}:00-03:00`;
+}
+
+export function normName(value: string): string {
+  let text = value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  let stripped = text.replace(/^(?:vencimiento de |entrega de )/, "");
+  while (stripped !== text) {
+    text = stripped;
+    stripped = text.replace(/^(?:vencimiento de |entrega de )/, "");
+  }
+  return text.replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 function isoLocal(date: Date): string {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { shapeAssignments, shapeContents, shapeCourses, shapeEvents, shapeGrades, shapePost } from "../src/shape.ts";
+import { normName, parseSpanishDue, shapeAssignments, shapeContents, shapeCourses, shapeEvents, shapeGrades, shapePost } from "../src/shape.ts";
 
 test("shapeCourses normaliza id y nombres", () => {
   const courses = shapeCourses({
@@ -160,4 +160,22 @@ test("shapePost tolera clases extra en el contenedor del post", () => {
   const post = shapePost(html);
   assert.match(post.text, /TEXTO_PROPIO/);
   assert.doesNotMatch(post.text, /CABECERA_AJENA/);
+});
+
+test("parseSpanishDue acepta el formato real del campus", () => {
+  assert.equal(parseSpanishDue("miércoles, 14 de octubre de 2026, 23:00"), "2026-10-14T23:00:00-03:00");
+  assert.equal(parseSpanishDue("Sábado, 24 De Octubre De 2026, 23:00"), "2026-10-24T23:00:00-03:00");
+  assert.equal(parseSpanishDue("1 de marzo de 2026, 8:05"), "2026-03-01T08:05:00-03:00");
+});
+
+test("parseSpanishDue rechaza fechas imposibles o texto libre", () => {
+  assert.equal(parseSpanishDue("31 de febrero de 2026, 10:00"), null);
+  assert.equal(parseSpanishDue("Sin entrega"), null);
+  assert.equal(parseSpanishDue(null), null);
+  assert.equal(parseSpanishDue("14 de octubre de 2026"), null);
+});
+
+test("normName quita prefijos, acentos y puntuación", () => {
+  assert.equal(normName("Vencimiento de Entrega de TP N° 3"), "tp n 3");
+  assert.equal(normName("Entrega de TP N° 3"), "tp n 3");
 });
