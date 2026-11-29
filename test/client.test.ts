@@ -501,17 +501,17 @@ test("upcoming filtra por curso", async () => {
   assert.match(body, /courseid":21/);
 });
 
-test("upcoming pide el máximo de eventos que acepta el calendario", async () => {
+test("upcoming pide un evento extra para saber si recorta", async () => {
   let body = "";
   const client = createClient(session, async (_input, init) => {
     body = String(init?.body);
     return ajax({ events: [] });
   });
   await client.upcoming(undefined, 5);
-  assert.match(body, /limitnum":50/);
+  assert.match(body, /limitnum":6/);
 });
 
-test("upcoming nunca pide más de 50 al calendario", async () => {
+test("upcoming acota el límite y no pide más de 50", async () => {
   const bodies: string[] = [];
   const client = createClient(session, async (_input, init) => {
     bodies.push(String(init?.body));
@@ -519,8 +519,11 @@ test("upcoming nunca pide más de 50 al calendario", async () => {
   });
   await client.upcoming(undefined, 0);
   await client.upcoming(undefined, 99);
-  assert.match(bodies[0], /limitnum":50/);
+  await client.upcoming(undefined, 50);
+  assert.match(bodies[0], /limitnum":2/);
   assert.match(bodies[1], /limitnum":50/);
+  assert.match(bodies[2], /limitnum":50/);
+  assert.doesNotMatch(bodies[2], /limitnum":51/);
 });
 
 test("upcoming recorta los eventos sobrantes con note", async () => {
@@ -535,14 +538,14 @@ test("upcoming recorta los eventos sobrantes con note", async () => {
   assert.equal(out.note, "Mostré 1 eventos; hay más.");
 });
 
-test("upcoming usa el tope de 50 cuando el límite no es un número", async () => {
+test("upcoming vuelve a 20 (y pide 21) cuando el límite no es un número", async () => {
   let body = "";
   const client = createClient(session, async (_input, init) => {
     body = String(init?.body);
     return ajax({ events: [] });
   });
   await client.upcoming(undefined, NaN);
-  assert.match(body, /limitnum":50/);
+  assert.match(body, /limitnum":21/);
 });
 
 test("announcements elige el foro de avisos y lee un post", async () => {

@@ -93,7 +93,7 @@ export function createClient(
     const data = (await ajax(method, {
       ...(courseid === undefined ? {} : { courseid }),
       timesortfrom: Math.floor(Date.now() / 1000),
-      limitnum: 50,
+      limitnum: Math.min(max + 1, 50),
     })) as { events: unknown[] };
 
     return shapeEvents(data.events, base, max);
