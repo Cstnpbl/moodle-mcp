@@ -1,4 +1,4 @@
-import { column, findTable } from "./html.ts";
+import { block, clean, column, findTable, mainText } from "./html.ts";
 
 export interface Course {
   id: number;
@@ -41,6 +41,14 @@ export interface UpcomingEvent {
   name: string;
   type: string | null;
   url: string | null;
+}
+
+export interface Announcement {
+  subject: string;
+  author: string | null;
+  when: string | null;
+  text: string;
+  truncated: boolean;
 }
 
 const MAX_ITEMS = 200;
@@ -164,6 +172,25 @@ export function shapeEvents(events: unknown[], baseUrl: string, limit: number): 
   shaped.sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
   const shown = shaped.slice(0, limit);
   return shaped.length > limit ? { events: shown, note: `Mostré ${limit} de ${shaped.length} eventos.` } : { events: shown };
+}
+
+export function shapePost(html: string, max = 4000): Announcement {
+  const subject = clean(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1] ?? "");
+
+  const time = /<time\b[^>]*\bdatetime="([^"]*)"/i.exec(html);
+  let author: string | null = null;
+  if (time) {
+    // El autor es el último enlace de usuario antes de la fecha de la publicación.
+    const anchors = [...html.slice(0, time.index).matchAll(/<a\b[^>]*href="[^"]*\/user\/view\.php[^"]*"[^>]*>([\s\S]*?)<\/a>/gi)];
+    author = clean(anchors.at(-1)?.[1] ?? "") || null;
+  }
+  author ??= clean(/<address\b[^>]*>([\s\S]*?)<\/address>/i.exec(html)?.[1] ?? "") || null;
+
+  const body = block(html, 'class="post-content-container"');
+  let text = clean(body || mainText(html));
+  if (subject && text.startsWith(`${subject} `)) text = text.slice(subject.length + 1);
+
+  return { subject, author, when: time?.[1] || null, text: text.slice(0, max), truncated: text.length > max };
 }
 
 function isoLocal(date: Date): string {

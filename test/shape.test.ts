@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { shapeAssignments, shapeContents, shapeCourses, shapeEvents, shapeGrades } from "../src/shape.ts";
+import { shapeAssignments, shapeContents, shapeCourses, shapeEvents, shapeGrades, shapePost } from "../src/shape.ts";
 
 test("shapeCourses normaliza id y nombres", () => {
   const courses = shapeCourses({
@@ -119,4 +120,26 @@ test("shapeEvents lanza parse_failed con forma inesperada", () => {
     () => shapeEvents([{ timesort: "no-es-numero" }], "https://campus.test", 20),
     /No pude leer el calendario del campus/,
   );
+});
+
+test("shapePost lee asunto, texto y recorta", () => {
+  const html = readFileSync("test/fixtures/forum-discuss.html", "utf8");
+  const post = shapePost(html);
+  assert.ok(post.subject.length > 0);
+  assert.ok(post.text.length > 0);
+  assert.ok(post.text.length <= 4000);
+  assert.equal(post.truncated, post.text.length === 4000);
+});
+
+test("shapePost marca truncated con max chico", () => {
+  const post = shapePost('<h1>Asunto</h1><div role="main">' + "x".repeat(50) + "</div>", 10);
+  assert.equal(post.text.length, 10);
+  assert.equal(post.truncated, true);
+});
+
+test("shapePost sin h1 ni autor devuelve subject vacío y null", () => {
+  const post = shapePost('<div role="main">solo texto</div>');
+  assert.equal(post.subject, "");
+  assert.equal(post.author, null);
+  assert.equal(post.when, null);
 });
