@@ -85,7 +85,7 @@ export function createClient(
   }
 
   async function upcoming(courseid?: number, limit = 20) {
-    const max = Math.min(50, Math.max(1, Math.trunc(limit)));
+    const max = Math.min(50, Math.max(1, Math.trunc(Number.isFinite(limit) ? limit : 20)));
     const method = courseid === undefined
       ? "core_calendar_get_action_events_by_timesort"
       : "core_calendar_get_action_events_by_course";

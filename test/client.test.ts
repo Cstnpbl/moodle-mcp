@@ -509,3 +509,27 @@ test("upcoming pide limit+1 para saber si recorta", async () => {
   await client.upcoming(undefined, 5);
   assert.match(body, /limitnum":6/);
 });
+
+test("upcoming acota el límite a 1..50", async () => {
+  const bodies: string[] = [];
+  const client = createClient(session, async (_input, init) => {
+    bodies.push(String(init?.body));
+    return ajax({ events: [] });
+  });
+  await client.upcoming(undefined, 0);
+  await client.upcoming(undefined, 99);
+  assert.match(bodies[0], /limitnum":2/);
+  assert.match(bodies[1], /limitnum":51/);
+});
+
+test("upcoming recorta los eventos sobrantes con note", async () => {
+  const client = createClient(session, async () =>
+    ajax({ events: [
+      { timesort: 1762300000, course: { id: 1, fullname: "A" }, name: "E1" },
+      { timesort: 1762400000, course: { id: 1, fullname: "A" }, name: "E2" },
+    ] }),
+  );
+  const out = await client.upcoming(undefined, 1);
+  assert.equal(out.events.length, 1);
+  assert.equal(out.note, "Mostré 1 de 2 eventos.");
+});
