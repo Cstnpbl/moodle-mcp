@@ -1,4 +1,4 @@
-import { block, clean, column, findTable, mainText } from "./html.ts";
+import { block, clean, column, findTable } from "./html.ts";
 
 export interface Course {
   id: number;
@@ -171,7 +171,7 @@ export function shapeEvents(events: unknown[], baseUrl: string, limit: number): 
 
   shaped.sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
   const shown = shaped.slice(0, limit);
-  return shaped.length > limit ? { events: shown, note: `Mostré ${limit} de ${shaped.length} eventos.` } : { events: shown };
+  return shaped.length > limit ? { events: shown, note: `Mostré ${limit} eventos; hay más.` } : { events: shown };
 }
 
 export function shapePost(html: string, max = 4000): Announcement {
@@ -188,7 +188,8 @@ export function shapePost(html: string, max = 4000): Announcement {
   author ??= clean(/<address\b[^>]*>([\s\S]*?)<\/address>/i.exec(html)?.[1] ?? "") || null;
 
   const body = block(html, "post-content-container");
-  let text = clean(body || mainText(html));
+  // Sin contenedor, mainText puede devolver una página de "sin permiso" como si fuera el post.
+  let text = body ? clean(body) : "";
   if (subject && text.startsWith(`${subject} `)) text = text.slice(subject.length + 1);
 
   return { subject, author, when: time?.[1] || null, text: text.slice(0, max), truncated: text.length > max };

@@ -101,7 +101,7 @@ test("shapeEvents recorta con note cuando hay más", () => {
   const raw = Array.from({ length: 3 }, (_, i) => ({ timesort: 1762300000 + i, course: { id: 1, fullname: "A" }, name: `E${i}` }));
   const out = shapeEvents(raw, "https://campus.test", 2);
   assert.equal(out.events.length, 2);
-  assert.equal(out.note, "Mostré 2 de 3 eventos.");
+  assert.equal(out.note, "Mostré 2 eventos; hay más.");
 });
 
 test("shapeEvents descarta URLs de otro host", () => {
@@ -135,7 +135,7 @@ test("shapePost lee asunto, texto y recorta", () => {
 });
 
 test("shapePost marca truncated con max chico", () => {
-  const post = shapePost('<h1>Asunto</h1><div role="main">' + "x".repeat(50) + "</div>", 10);
+  const post = shapePost('<h1>Asunto</h1><div class="post-content-container">' + "x".repeat(50) + "</div>", 10);
   assert.equal(post.text.length, 10);
   assert.equal(post.truncated, true);
 });
@@ -145,6 +145,13 @@ test("shapePost sin h1 ni autor devuelve subject vacío y null", () => {
   assert.equal(post.subject, "");
   assert.equal(post.author, null);
   assert.equal(post.when, null);
+});
+
+test("shapePost sin contenedor de post no usa la página de error como texto", () => {
+  const html =
+    '<h1>Foro</h1><div role="main"><p>No tienes permiso para ver este foro.</p></div>';
+  const post = shapePost(html);
+  assert.equal(post.text, "");
 });
 
 test("shapePost tolera clases extra en el contenedor del post", () => {

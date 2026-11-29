@@ -532,7 +532,7 @@ test("upcoming recorta los eventos sobrantes con note", async () => {
   );
   const out = await client.upcoming(undefined, 1);
   assert.equal(out.events.length, 1);
-  assert.equal(out.note, "Mostré 1 de 2 eventos.");
+  assert.equal(out.note, "Mostré 1 eventos; hay más.");
 });
 
 test("upcoming usa 20 cuando el límite no es un número", async () => {
@@ -571,4 +571,53 @@ test("announcements sin foros devuelve forum null y note", async () => {
   assert.equal(out.forum, null);
   assert.deepEqual(out.posts, []);
   assert.equal(out.note, "La materia no tiene foros.");
+});
+
+function forumClient(cm: Record<string, unknown>[]) {
+  return createClient(session, async (input) => {
+    const url = String(input);
+    if (url.includes("/lib/ajax/")) return ajax({ state: JSON.stringify({ cm }) });
+    return new Response(url.includes("discuss.php") ? '<div class="post-content-container">Hola</div>' : '<a href="discuss.php?d=11">hilo</a>', { status: 200 });
+  });
+}
+
+test("announcements ignora un foro de avisos no visible para el usuario", async () => {
+  const client = forumClient([
+    { id: 1, module: "forum", name: "Avisos 2025", visible: true, uservisible: false },
+    { id: 2, module: "forum", name: "Avisos", visible: true, uservisible: true },
+  ]);
+  const out = await client.announcements(21, 1);
+  assert.equal(out.forum?.id, 2);
+  assert.equal(out.forum?.name, "Avisos");
+  assert.equal(out.posts.length, 1);
+});
+
+test("announcements descarta foros ocultos", async () => {
+  const client = forumClient([
+    { id: 1, module: "forum", name: "Avisos", visible: false, uservisible: true },
+    { id: 2, module: "forum", name: "Foro general", visible: true, uservisible: true },
+  ]);
+  const out = await client.announcements(21, 1);
+  assert.equal(out.forum?.id, 2);
+});
+
+test("announcements sin nombre de avisos usa el primer foro visible y usable", async () => {
+  const client = forumClient([
+    { id: 5, module: "forum", name: "Foro general", visible: true, uservisible: true },
+    { id: 6, module: "forum", name: "Consultas", visible: true, uservisible: true },
+  ]);
+  const out = await client.announcements(21, 1);
+  assert.equal(out.forum?.id, 5);
+});
+
+test("announcements acota el límite a 1..20", async () => {
+  const links = Array.from({ length: 25 }, (_, i) => `<a href="discuss.php?d=${i + 1}">hilo</a>`).join("");
+  const client = createClient(session, async (input) => {
+    const url = String(input);
+    if (url.includes("/lib/ajax/")) return ajax({ state: JSON.stringify({ cm: [{ id: 1, module: "forum", name: "Avisos", visible: true, uservisible: true }] }) });
+    return new Response(url.includes("discuss.php") ? '<div class="post-content-container">Hola</div>' : links, { status: 200 });
+  });
+  assert.equal((await client.announcements(21, 0)).posts.length, 1);
+  assert.equal((await client.announcements(21, 99)).posts.length, 20);
+  assert.equal((await client.announcements(21, NaN)).posts.length, 5);
 });

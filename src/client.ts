@@ -103,7 +103,7 @@ export function createClient(
     const raw = await state(courseid);
     const data = typeof raw.state === "string" ? (decode(raw.state) as Record<string, any>) : raw;
     const forums = (data.cm ?? []).filter(
-      (cm: Record<string, any>) => cm.module === "forum" && cm.visible !== false,
+      (cm: Record<string, any>) => cm.module === "forum" && cm.visible !== false && cm.uservisible !== false,
     );
     const forum = forums.find((cm: Record<string, any>) => /avis|novedad|noticia|news/i.test(String(cm.name ?? ""))) ?? forums[0];
     if (!forum) return { forum: null, posts: [], note: "La materia no tiene foros." };
