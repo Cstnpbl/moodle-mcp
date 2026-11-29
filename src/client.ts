@@ -1,5 +1,4 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { callAjax, cookieHeader, MoodleAjaxError, relogin, type Relogin, type Session } from "./session.ts";
 import { block, clean, mainText } from "./html.ts";
@@ -65,6 +64,9 @@ export function createClient(
         return request(url, timeoutMs, false);
       }
       throw new MoodleError("sessionexpired", "La sesión caducó. Ejecuta `npm run login`.");
+    }
+    if (res.url && new URL(res.url).host !== baseHost) {
+      throw new MoodleError("unsafe_url", "El campus redirigió a otro sitio; operación cancelada.");
     }
     return res;
   }
@@ -258,10 +260,9 @@ function fileName(url: URL): string {
 }
 
 function dataDir(): string {
-  const root = process.env.LOCALAPPDATA
-    ? join(process.env.LOCALAPPDATA, "moodle-mcp")
-    : join(homedir(), ".local", "share", "moodle-mcp");
-  return root;
+  const local = process.env.LOCALAPPDATA;
+  if (!local) throw new Error("moodle-mcp requiere Windows.");
+  return join(local, "moodle-mcp");
 }
 
 // El AJAX de Moodle 4.5 devuelve a veces el estado del curso como string JSON anidado.
