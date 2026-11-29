@@ -140,6 +140,7 @@ export function createClient(
     const data = await state(courseid);
     const cm = (data.cm ?? []).find((item: Record<string, any>) => Number(item.id) === moduleid);
     if (!cm) throw new MoodleError("not_found", `No encontré el módulo ${moduleid} en el curso ${courseid}.`);
+    if (cm.uservisible === false) throw new MoodleError("not_visible", "Ese ítem no está disponible para tu usuario.");
 
     const urls: string[] = [];
     if (cm.module === "resource") {
@@ -164,6 +165,9 @@ export function createClient(
       const res = await request(url, DOWNLOAD_TIMEOUT_MS);
       const finalUrl = res.url ? new URL(res.url) : new URL(url);
       if (finalUrl.host !== baseHost) throw new MoodleError("unsafe_url", "El archivo apunta fuera del campus; descarga cancelada.");
+      if ((res.headers.get("content-type") ?? "").startsWith("text/html")) {
+        throw new MoodleError("not_downloadable", "El campus devolvió una página web en lugar del archivo (¿recurso oculto o restringido?).");
+      }
 
       const declared = Number(res.headers.get("content-length") ?? "0");
       if (declared > MAX_FILE_BYTES) throw new MoodleError("too_large", "El archivo supera 25 MB.");

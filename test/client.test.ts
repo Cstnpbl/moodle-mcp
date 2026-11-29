@@ -301,3 +301,32 @@ test("content avisa cuando no encuentra texto", async () => {
   assert.equal(page.text, "");
   assert.match("hint" in page ? String(page.hint) : "", /No pude extraer texto/);
 });
+
+test("download rehúsa un módulo oculto", async () => {
+  const client = createClient(session, async () =>
+    ajax(JSON.stringify(state({ id: "9", module: "resource", url: "https://campus.test/mod/resource/view.php?id=9", uservisible: false }))),
+  );
+  await assert.rejects(client.download(1, 9), (err: unknown) => err instanceof MoodleError && err.code === "not_visible");
+});
+
+test("download rehúsa una respuesta HTML", async () => {
+  const local = await mkdtemp(join(tmpdir(), "moodle-mcp-"));
+  const previous = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = local;
+  try {
+    const client = createClient(session, async (input) => {
+      if (String(input).includes("/lib/ajax/")) {
+        return ajax(JSON.stringify(state({ id: "9", module: "resource", url: "https://campus.test/mod/resource/view.php?id=9" })));
+      }
+      return {
+        ok: true, status: 200, url: "https://campus.test/pluginfile.php/1/mod_resource/content/0/x.pdf",
+        headers: new Headers({ "content-type": "text/html; charset=utf-8", "content-length": "5" }),
+        arrayBuffer: async () => Buffer.from("<html>"),
+      } as unknown as Response;
+    });
+    await assert.rejects(client.download(1, 9), /página web en lugar del archivo/);
+  } finally {
+    process.env.LOCALAPPDATA = previous;
+    await rm(local, { recursive: true, force: true });
+  }
+});
