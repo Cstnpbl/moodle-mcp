@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -542,4 +543,32 @@ test("upcoming usa 20 cuando el límite no es un número", async () => {
   });
   await client.upcoming(undefined, NaN);
   assert.match(body, /limitnum":21/);
+});
+
+test("announcements elige el foro de avisos y lee un post", async () => {
+  const view = readFileSync("test/fixtures/forum-view.html", "utf8");
+  const discuss = readFileSync("test/fixtures/forum-discuss.html", "utf8");
+  const client = createClient(session, async (input) => {
+    const url = String(input);
+    if (url.includes("/lib/ajax/")) {
+      return ajax({ state: JSON.stringify({ cm: [
+        { id: 1, module: "forum", name: "Foro general", visible: true },
+        { id: 2, module: "forum", name: "Avisos de la cátedra", visible: true },
+      ] }) });
+    }
+    return new Response(url.includes("discuss.php") ? discuss : view, { status: 200 });
+  });
+  const out = await client.announcements(21, 1);
+  assert.equal(out.forum?.id, 2);
+  assert.equal(out.forum?.name, "Avisos de la cátedra");
+  assert.equal(out.posts.length, 1);
+  assert.equal(out.posts[0].subject, "Aviso de ejemplo");
+});
+
+test("announcements sin foros devuelve forum null y note", async () => {
+  const client = createClient(session, async () => ajax({ state: JSON.stringify({ cm: [] }) }));
+  const out = await client.announcements(21);
+  assert.equal(out.forum, null);
+  assert.deepEqual(out.posts, []);
+  assert.equal(out.note, "La materia no tiene foros.");
 });

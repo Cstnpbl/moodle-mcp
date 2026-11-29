@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { callAjax, cookieHeader, MoodleAjaxError, relogin, type Relogin, type Session } from "./session.ts";
 import { block, clean, mainText } from "./html.ts";
-import { shapeAssignments, shapeContents, shapeCourses, shapeEvents, shapeGrades } from "./shape.ts";
+import { shapeAssignments, shapeContents, shapeCourses, shapeEvents, shapeGrades, shapePost, type Announcement } from "./shape.ts";
 
 const TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
@@ -96,6 +96,24 @@ export function createClient(
     })) as { events: unknown[] };
 
     return shapeEvents(data.events, base, max);
+  }
+
+  async function announcements(courseid: number, limit = 5) {
+    const max = Math.min(20, Math.max(1, Math.trunc(Number.isFinite(limit) ? limit : 5)));
+    const raw = await state(courseid);
+    const data = typeof raw.state === "string" ? (decode(raw.state) as Record<string, any>) : raw;
+    const forums = (data.cm ?? []).filter(
+      (cm: Record<string, any>) => cm.module === "forum" && cm.visible !== false,
+    );
+    const forum = forums.find((cm: Record<string, any>) => /avis|novedad|noticia|news/i.test(String(cm.name ?? ""))) ?? forums[0];
+    if (!forum) return { forum: null, posts: [], note: "La materia no tiene foros." };
+
+    const view = await fetchText(`${base}/mod/forum/view.php?id=${forum.id}`);
+    const ids = [...new Set([...view.matchAll(/discuss\.php\?d=(\d+)/g)].map((match) => match[1]))].slice(0, max);
+    const posts: Announcement[] = [];
+    for (const id of ids) posts.push(shapePost(await fetchText(`${base}/mod/forum/discuss.php?d=${id}`)));
+
+    return { forum: { id: Number(forum.id), name: String(forum.name ?? "") }, posts };
   }
 
   async function assignments(courseid: number) {
@@ -244,7 +262,7 @@ export function createClient(
     return url.href;
   }
 
-  return { listCourses, contents, assignments, grades, download, content, upcoming };
+  return { listCourses, contents, assignments, grades, download, content, upcoming, announcements };
 }
 
 export type MoodleClient = ReturnType<typeof createClient>;
