@@ -127,6 +127,8 @@ test("shapePost lee asunto, texto y recorta", () => {
   const post = shapePost(html);
   assert.equal(post.subject, "Aviso de ejemplo");
   assert.notEqual(post.subject, "Avisos de los docentes de la materia");
+  assert.equal(post.author, "Profesor Ejemplo");
+  assert.equal(post.when, "2026-03-18T18:13:56-03:00");
   assert.ok(post.text.length > 0);
   assert.ok(post.text.length <= 4000);
   assert.equal(post.truncated, post.text.length === 4000);
@@ -143,4 +145,12 @@ test("shapePost sin h1 ni autor devuelve subject vacío y null", () => {
   assert.equal(post.subject, "");
   assert.equal(post.author, null);
   assert.equal(post.when, null);
+});
+
+test("shapePost tolera clases extra en el contenedor del post", () => {
+  const html =
+    '<h1>Foro</h1><div class="post-content-container border">TEXTO_PROPIO</div><div role="main">CABECERA_AJENA</div>';
+  const post = shapePost(html);
+  assert.match(post.text, /TEXTO_PROPIO/);
+  assert.doesNotMatch(post.text, /CABECERA_AJENA/);
 });

@@ -187,7 +187,7 @@ export function shapePost(html: string, max = 4000): Announcement {
   }
   author ??= clean(/<address\b[^>]*>([\s\S]*?)<\/address>/i.exec(html)?.[1] ?? "") || null;
 
-  const body = block(html, 'class="post-content-container"');
+  const body = block(html, "post-content-container");
   let text = clean(body || mainText(html));
   if (subject && text.startsWith(`${subject} `)) text = text.slice(subject.length + 1);
 
