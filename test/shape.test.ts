@@ -89,6 +89,10 @@ test("shapeEvents ordena por fecha y arma ISO", () => {
   assert.deepEqual(out.events.map((e) => e.name), ["A", "B"]);
   assert.equal(out.events[0].type, "quiz");
   assert.match(out.events[0].when, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+  const t = 1762300000 * 1000;
+  assert.equal(Date.parse(out.events[0].when), t);
+  const m = /([+-])(\d{2}):(\d{2})$/.exec(out.events[0].when)!;
+  assert.equal((m[1] === "+" ? 1 : -1) * (Number(m[2]) * 60 + Number(m[3])), -new Date(t).getTimezoneOffset());
   assert.equal(out.note, undefined);
 });
 
