@@ -2,8 +2,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { callAjax, cookieHeader, MoodleAjaxError, relogin, type Relogin, type Session } from "./session.ts";
 import { block, clean, mainText } from "./html.ts";
-import { shapeAssignments, shapeContents, shapeCourses, shapeEvents, shapeGrades, shapePost, type Announcement } from "./shape.ts";
+import { shapeAssignments, shapeContents, shapeCourses, shapeDeadlines, shapeEvents, shapeGrades, shapePost, type Announcement, type Assignment } from "./shape.ts";
 
+const DAY_MS = 86_400_000;
 const TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -114,6 +115,57 @@ export function createClient(
     for (const id of ids) posts.push(shapePost(await fetchText(`${base}/mod/forum/discuss.php?d=${id}`)));
 
     return { forum: { id: Number(forum.id), name: String(forum.name ?? "") }, posts };
+  }
+
+  async function deadlines(courseid?: number, daysBack = 7, daysAhead = 30, limit = 50) {
+    const back = clampInt(daysBack, 7, 0, 60);
+    const ahead = clampInt(daysAhead, 30, 0, 180);
+    const max = clampInt(limit, 50, 1, 100);
+    const now = Date.now();
+
+    const courses = (await listCourses()).filter((course) => courseid === undefined || course.id === courseid);
+    const errors: { course_id: number | null; message: string }[] = [];
+    const sources: { course: { id: number; name: string }; items: Assignment[] }[] = [];
+    let fetched = 0;
+    let firstError: unknown = null;
+
+    await pool(courses, 3, async (course) => {
+      try {
+        const items = await assignments(course.id);
+        sources.push({ course: { id: course.id, name: course.fullname || course.shortname }, items });
+        fetched++;
+      } catch (err) {
+        firstError ??= err;
+        errors.push({ course_id: course.id, message: messageOf(err) });
+      }
+    });
+
+    let events: unknown[] = [];
+    let calendarError: unknown = null;
+    try {
+      const data = (await ajax(
+        courseid === undefined ? "core_calendar_get_action_events_by_timesort" : "core_calendar_get_action_events_by_course",
+        {
+          ...(courseid === undefined ? {} : { courseid }),
+          timesortfrom: Math.floor((now - back * DAY_MS) / 1000),
+          limitnum: 200,
+        },
+      )) as { events?: unknown[] };
+      events = data?.events ?? [];
+    } catch (err) {
+      calendarError = err;
+    }
+
+    // Sin tareas legibles y sin calendario no hay nada que mostrar: que se vea la causa.
+    if (fetched === 0 && calendarError) throw firstError ?? calendarError;
+    if (calendarError) errors.push({ course_id: null, message: messageOf(calendarError) });
+
+    const shaped = shapeDeadlines({ now, daysBack: back, daysAhead: ahead, limit: max, assignments: sources, events, baseUrl: base });
+    return {
+      deadlines: shaped.deadlines,
+      ...(shaped.note ? { note: shaped.note } : {}),
+      ...(errors.length > 0 ? { errors } : {}),
+    };
   }
 
   async function assignments(courseid: number) {
@@ -262,7 +314,7 @@ export function createClient(
     return url.href;
   }
 
-  return { listCourses, contents, assignments, grades, download, content, upcoming, announcements };
+  return { listCourses, contents, assignments, grades, download, content, upcoming, announcements, deadlines };
 }
 
 export type MoodleClient = ReturnType<typeof createClient>;
@@ -313,4 +365,20 @@ function decode(value: unknown): unknown {
 
 function errorName(err: unknown): string {
   return err instanceof Error ? err.name : "error de red";
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function clampInt(value: number, fallback: number, min: number, max: number): number {
+  const n = Math.trunc(Number(value));
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+async function pool<T>(items: T[], size: number, task: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(Array.from({ length: size }, async () => {
+    while (next < items.length) await task(items[next++]);
+  }));
 }

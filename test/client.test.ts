@@ -573,6 +573,63 @@ test("announcements sin foros devuelve forum null y note", async () => {
   assert.equal(out.note, "La materia no tiene foros.");
 });
 
+const MONTHS_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+function spanishDue(days: number): string {
+  const date = new Date(Date.now() + days * 86_400_000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getDate()} de ${MONTHS_ES[date.getMonth()]} de ${date.getFullYear()}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+test("deadlines junta tareas y calendario y tolera un aula caída", async () => {
+  const eventSort = Math.floor((Date.now() + 2 * 86_400_000) / 1000);
+  const client = createClient(session, async (input, init) => {
+    const body = String(init?.body);
+    if (body.includes("core_course_get_enrolled_courses")) {
+      return ajax({ courses: [
+        { id: 1, shortname: "AM2", fullname: "Análisis Matemático II" },
+        { id: 2, shortname: "F1", fullname: "Física I" },
+      ] });
+    }
+    if (body.includes("core_calendar")) {
+      return ajax({ events: [{ timesort: eventSort, course: { id: 3, fullname: "Química" }, name: "Parcial de Química" }] });
+    }
+    if (String(input).includes("/mod/assign/index.php?id=1")) {
+      return new Response(
+        `<table><tr><th>Tema</th><th>Tareas</th><th>Fecha de entrega</th><th>Entrega</th></tr>
+         <tr><td>U1</td><td>TP 3</td><td>${spanishDue(5)}</td><td>Sin entrega</td></tr></table>`,
+        { status: 200 },
+      );
+    }
+    return new Response("boom", { status: 500 });
+  }, false);
+
+  const out = await client.deadlines();
+  assert.deepEqual(out.deadlines.map((deadline) => deadline.name), ["Parcial de Química", "TP 3"]);
+  assert.deepEqual(out.deadlines.map((deadline) => deadline.course.name), ["Química", "Análisis Matemático II"]);
+  assert.deepEqual(out.errors, [{ course_id: 2, message: "El campus respondió HTTP 500." }]);
+});
+
+test("deadlines recorta parámetros y falla si no queda ninguna fuente", async () => {
+  const bodies: string[] = [];
+  const client = createClient(session, async (_input, init) => {
+    const body = String(init?.body);
+    if (body.includes("core_course_get_enrolled_courses")) {
+      return ajax({ courses: [{ id: 1, shortname: "AM2", fullname: "Análisis Matemático II" }] });
+    }
+    if (body.includes("core_calendar")) bodies.push(body);
+    return new Response("boom", { status: 500 });
+  }, false);
+
+  await assert.rejects(client.deadlines(undefined, -5, 999, 0), /El campus respondió HTTP 500/);
+  await assert.rejects(client.deadlines(undefined, 999, -5, 999), /El campus respondió HTTP 500/);
+
+  const now = Date.now() / 1000;
+  const froms = bodies.map((body) => Number(/"timesortfrom":(\d+)/.exec(body)?.[1]));
+  assert.ok(Math.abs(froms[0] - now) <= 2, `back negativo debe recortarse a 0 (${froms[0]} vs ${now})`);
+  assert.ok(Math.abs(froms[1] - (now - 60 * 86_400)) <= 2, `back debe recortarse a 60 días (${froms[1]} vs ${now})`);
+});
+
 function forumClient(cm: Record<string, unknown>[]) {
   return createClient(session, async (input) => {
     const url = String(input);
