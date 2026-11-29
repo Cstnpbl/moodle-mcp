@@ -125,7 +125,8 @@ test("shapeEvents lanza parse_failed con forma inesperada", () => {
 test("shapePost lee asunto, texto y recorta", () => {
   const html = readFileSync("test/fixtures/forum-discuss.html", "utf8");
   const post = shapePost(html);
-  assert.ok(post.subject.length > 0);
+  assert.equal(post.subject, "Aviso de ejemplo");
+  assert.notEqual(post.subject, "Avisos de los docentes de la materia");
   assert.ok(post.text.length > 0);
   assert.ok(post.text.length <= 4000);
   assert.equal(post.truncated, post.text.length === 4000);

@@ -175,7 +175,8 @@ export function shapeEvents(events: unknown[], baseUrl: string, limit: number): 
 }
 
 export function shapePost(html: string, max = 4000): Announcement {
-  const subject = clean(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1] ?? "");
+  const subjectHtml = block(html, 'data-region-content="forum-post-core-subject"');
+  const subject = clean(subjectHtml || /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1] || "");
 
   const time = /<time\b[^>]*\bdatetime="([^"]*)"/i.exec(html);
   let author: string | null = null;
