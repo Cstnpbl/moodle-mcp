@@ -213,6 +213,18 @@ test("una redirección al login se reporta como sesión caducada", async () => {
   await assert.rejects(client.assignments(1), (err: unknown) => err instanceof MoodleError && err.code === "sessionexpired");
 });
 
+test("una página del mismo host se acepta", async () => {
+  const client = createClient(session, async () => ({
+    ok: true,
+    status: 200,
+    url: "https://campus.test/mod/assign/index.php?id=1",
+    headers: new Headers(),
+    text: async () => `<table><tr><th>Tema</th><th>Tareas</th><th>Fecha de entrega</th></tr>
+      <tr><td>U1</td><td>TP 1</td><td>14/10</td></tr></table>`,
+  }) as unknown as Response, false);
+  assert.equal((await client.assignments(1))[0].name, "TP 1");
+});
+
 test("una página redirigida a otro host se cancela", async () => {
   const client = createClient(session, async () => ({
     ok: true,

@@ -65,6 +65,7 @@ export function createClient(
       }
       throw new MoodleError("sessionexpired", "La sesión caducó. Ejecuta `npm run login`.");
     }
+    // Los fakes de test no traen url; undici en producción siempre la define.
     if (res.url && new URL(res.url).host !== baseHost) {
       throw new MoodleError("unsafe_url", "El campus redirigió a otro sitio; operación cancelada.");
     }
