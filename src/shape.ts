@@ -62,6 +62,7 @@ export interface Announcement {
 }
 
 const MAX_ITEMS = 200;
+const DAY_MS = 86_400_000;
 
 type Raw = Record<string, any>;
 
@@ -256,6 +257,76 @@ export function normName(value: string): string {
     stripped = text.replace(/^(?:vencimiento de |entrega de )/, "");
   }
   return text.replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export function shapeDeadlines(args: {
+  now: number;
+  daysBack: number;
+  daysAhead: number;
+  limit: number;
+  assignments: { course: { id: number; name: string }; items: Assignment[] }[];
+  events: unknown[];
+  baseUrl: string;
+}): { deadlines: Deadline[]; note?: string; skipped: number } {
+  const from = args.now - args.daysBack * DAY_MS;
+  const to = args.now + args.daysAhead * DAY_MS;
+  const candidates: Deadline[] = [];
+  let skipped = 0;
+
+  for (const { course, items } of args.assignments) {
+    for (const item of items) {
+      const due = parseSpanishDue(item.due);
+      if (!due) {
+        skipped++;
+        continue;
+      }
+      const ms = Date.parse(due);
+      if (ms < from) continue;
+      candidates.push({
+        course: { id: course.id, name: course.name },
+        name: item.name,
+        due,
+        source: "assignment",
+        overdue: ms < args.now && !/^(entregado|enviado|calificado)/i.test(item.status ?? ""),
+        status: item.status,
+        url: null,
+      });
+    }
+  }
+
+  for (const event of shapeEvents(args.events, args.baseUrl, Number.MAX_SAFE_INTEGER).events) {
+    const ms = Date.parse(event.when);
+    if (ms < from) continue;
+    const name = normName(event.name);
+    const duplicate = name.length > 0 && candidates.some((deadline) => {
+      const other = normName(deadline.name);
+      return (
+        deadline.course.id === event.course.id &&
+        Math.abs(Date.parse(deadline.due) - ms) <= 3_600_000 &&
+        (other.includes(name) || name.includes(other))
+      );
+    });
+    if (duplicate) continue;
+    candidates.push({
+      course: event.course,
+      name: event.name,
+      due: event.when,
+      source: "event",
+      overdue: false,
+      url: event.url,
+    });
+  }
+
+  const inWindow = candidates.filter((deadline) => Date.parse(deadline.due) <= to);
+  inWindow.sort((a, b) => Date.parse(a.due) - Date.parse(b.due));
+  const deadlines = inWindow.slice(0, args.limit);
+
+  const notes: string[] = [];
+  if (skipped > 0) notes.push(`Omití ${skipped} filas con fecha ilegible.`);
+  // M cuenta los candidatos desde daysBack; el brief pide este total aunque daysAhead también recorte.
+  if (candidates.length > deadlines.length) notes.push(`Mostré ${deadlines.length} de ${candidates.length} vencimientos.`);
+
+  return notes.length > 0 ? { deadlines, note: notes.join(" "), skipped } : { deadlines, skipped };
 }
 
 function isoLocal(date: Date): string {

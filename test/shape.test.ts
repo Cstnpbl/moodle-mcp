@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { normName, parseSpanishDue, shapeAssignments, shapeContents, shapeCourses, shapeEvents, shapeGrades, shapePost } from "../src/shape.ts";
+import { normName, parseSpanishDue, shapeAssignments, shapeContents, shapeCourses, shapeDeadlines, shapeEvents, shapeGrades, shapePost } from "../src/shape.ts";
 
 test("shapeCourses normaliza id y nombres", () => {
   const courses = shapeCourses({
@@ -178,4 +178,45 @@ test("parseSpanishDue rechaza fechas imposibles o texto libre", () => {
 test("normName quita prefijos, acentos y puntuación", () => {
   assert.equal(normName("Vencimiento de Entrega de TP N° 3"), "tp n 3");
   assert.equal(normName("Entrega de TP N° 3"), "tp n 3");
+});
+
+const NOW = Date.parse("2026-11-29T12:00:00-03:00");
+const course = { id: 21, name: "Diseño" };
+
+test("shapeDeadlines combina, ordena y marca vencidas", () => {
+  const out = shapeDeadlines({
+    now: NOW, daysBack: 7, daysAhead: 30, limit: 50, baseUrl: "https://campus.test",
+    assignments: [{ course, items: [
+      { topic: "", name: "TP 3", due: "viernes, 28 de noviembre de 2026, 23:00", status: "No entregado", grade: null },
+      { topic: "", name: "TP 4", due: "miércoles, 10 de diciembre de 2026, 23:00", status: "Entregado", grade: null },
+      { topic: "", name: "Sin fecha", due: null, status: null, grade: null },
+    ] }],
+    events: [{ id: 1, name: "Parcial", timesort: Date.parse("2026-12-01T10:00:00-03:00") / 1000, course: { id: 21, fullname: "Diseño" }, url: "https://campus.test/mod/quiz/view.php?id=9" }],
+  });
+  assert.deepEqual(out.deadlines.map(d => [d.name, d.source, d.overdue]), [
+    ["TP 3", "assignment", true],
+    ["Parcial", "event", false],
+    ["TP 4", "assignment", false],
+  ]);
+  assert.equal(out.skipped, 1);
+  assert.equal(out.note, "Omití 1 filas con fecha ilegible.");
+});
+
+test("shapeDeadlines deduplica solo mismo curso, <=1h y nombre contenido", () => {
+  const events = [{ id: 1, name: "Vencimiento de Entrega de TP 3", timesort: Date.parse("2026-12-01T22:30:00-03:00") / 1000, course: { id: 21, fullname: "Diseño" }, url: null }];
+  const args = { now: NOW, daysBack: 7, daysAhead: 30, limit: 50, baseUrl: "https://campus.test", events,
+    assignments: [{ course, items: [{ topic: "", name: "Entrega de TP 3", due: "martes, 1 de diciembre de 2026, 23:00", status: "No entregado", grade: null }] }] };
+  assert.equal(shapeDeadlines(args).deadlines.length, 1);
+  assert.equal(shapeDeadlines({ ...args, events: [{ ...events[0], timesort: Date.parse("2026-12-01T21:59:00-03:00") / 1000 }] }).deadlines.length, 2);
+  assert.equal(shapeDeadlines({ ...args, events: [{ ...events[0], course: { id: 22, fullname: "Otra" } }] }).deadlines.length, 2);
+});
+
+test("shapeDeadlines respeta la ventana y el límite", () => {
+  const item = (name: string, due: string) => ({ topic: "", name, due, status: null, grade: null });
+  const out = shapeDeadlines({
+    now: NOW, daysBack: 7, daysAhead: 30, limit: 1, baseUrl: "https://campus.test", events: [],
+    assignments: [{ course, items: [item("Vieja", "martes, 17 de noviembre de 2026, 10:00"), item("Futura", "martes, 1 de diciembre de 2026, 10:00"), item("Lejana", "jueves, 1 de enero de 2027, 10:00")] }],
+  });
+  assert.deepEqual(out.deadlines.map(d => d.name), ["Futura"]);
+  assert.equal(out.note, "Mostré 1 de 2 vencimientos.");
 });
