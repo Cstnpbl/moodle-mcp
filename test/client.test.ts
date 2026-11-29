@@ -115,8 +115,24 @@ test("una redirección al login se reporta como sesión caducada", async () => {
     url: "https://campus.test/login/index.php",
     headers: new Headers(),
     text: async () => "",
-  }) as unknown as Response);
+  }) as unknown as Response, false);
   await assert.rejects(client.assignments(1), (err: unknown) => err instanceof MoodleError && err.code === "sessionexpired");
+});
+
+test("si la sesión caduca, reintenta con la sesión renovada", async () => {
+  const expiring = { ...session, cookies: [...session.cookies] };
+  let calls = 0;
+  const client = createClient(expiring, async () => {
+    calls++;
+    if (calls === 1) {
+      return new Response(JSON.stringify([{ error: true, exception: { errorcode: "servicerequireslogin" } }]), { status: 200 });
+    }
+    return ajax({ courses: [] });
+  }, async () => ({ ...expiring, sesskey: "nueva" }));
+
+  assert.deepEqual(await client.listCourses(), []);
+  assert.equal(calls, 2);
+  assert.equal(expiring.sesskey, "nueva");
 });
 
 test("assignments y grades leen las tablas HTML", async () => {

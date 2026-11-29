@@ -28,7 +28,7 @@ npm run login    # una sola vez; pide usuario y contraseña con entrada oculta
 npm run check    # tipos + tests
 ```
 
-La sesión queda en `%LOCALAPPDATA%\moodle-mcp\session.bin`, cifrada para tu usuario de Windows. La contraseña no se guarda.
+La sesión queda en `%LOCALAPPDATA%\moodle-mcp\session.bin`, cifrada para tu usuario de Windows. También se guarda la contraseña cifrada (`credentials.bin`) para renovar la sesión sola cuando el campus la expira; se borra ese archivo y listo.
 
 ## Registro en OpenCode
 
@@ -36,11 +36,12 @@ La sesión queda en `%LOCALAPPDATA%\moodle-mcp\session.bin`, cifrada para tu usu
 opencode mcp add moodle --global -- node C:/dev/moodle-mcp/src/index.ts
 ```
 
-Reiniciá OpenCode para que cargue el servidor. Si la sesión caduca, el error te pide `npm run login`.
+Reiniciá OpenCode para que cargue el servidor. Si la sesión caduca, se renueva sola; si el login falla, el error te pide `npm run login`.
 
 ## Cómo funciona
 
-- `scripts/login.ps1`: login con `logintoken`, guarda cookies + `sesskey` cifrados (DPAPI) y restringe la carpeta con `icacls`.
+- `scripts/login.ps1`: login con `logintoken`, guarda cookies + `sesskey` cifrados (DPAPI), guarda la contraseña cifrada para el re-login automático y restringe la carpeta con `icacls`.
+- `src/session.ts`: descifra la sesión y, si el campus responde `servicerequireslogin`, corre el login automático una vez y reintenta.
 - `src/client.ts`: cursos y estructura por AJAX (`/lib/ajax/service.php`); tareas y notas por las tablas HTML de `/mod/assign/index.php` y `/grade/report/user/index.php`; descargas siguiendo `pluginfile.php` con la cookie de sesión.
 - `src/shape.ts` y `src/html.ts`: recortan y normalizan lo que se le pasa al modelo (máx. 200 ítems por curso).
 
@@ -55,7 +56,7 @@ Reiniciá OpenCode para que cargue el servidor. Si la sesión caduca, el error t
 
 - Si el campus cambia el tema o el HTML, `list_assignments` y `get_grades` pueden quedar vacíos; los tests cubren el formato actual.
 - No descarga módulos `url` (enlaces externos) ni actividades; solo `resource` y `folder`.
-- La sesión caduca cuando el servidor la expira; se renueva con `npm run login`.
+- La sesión caduca cuando el servidor la expira; se renueva sola con la contraseña cifrada. Si eso falla, `npm run login`.
 
 ## Desarrollo
 

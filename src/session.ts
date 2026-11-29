@@ -3,6 +3,7 @@ import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 
 const execFileAsync = promisify(execFile);
 
@@ -28,6 +29,27 @@ export class MoodleAjaxError extends Error {
 export function defaultSessionPath(env: NodeJS.ProcessEnv = process.env): string {
   const local = env.LOCALAPPDATA ?? join(homedir(), ".local", "share");
   return join(local, "moodle-mcp", "session.bin");
+}
+
+let pendingRelogin: Promise<Session> | null = null;
+
+// Renueva la sesión con la contraseña cifrada que guarda `npm run login`.
+export function relogin(env: NodeJS.ProcessEnv = process.env): Promise<Session> {
+  if (pendingRelogin) return pendingRelogin;
+  const script = fileURLToPath(new URL("../scripts/login.ps1", import.meta.url));
+  pendingRelogin = (async () => {
+    try {
+      await execFileAsync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Auto"],
+        { env, windowsHide: true, timeout: 90_000 },
+      );
+      return await loadSession(defaultSessionPath(env));
+    } finally {
+      pendingRelogin = null;
+    }
+  })();
+  return pendingRelogin;
 }
 
 export async function loadSession(path = defaultSessionPath()): Promise<Session> {
@@ -68,6 +90,7 @@ export async function callAjax(
   methodname: string,
   args: Record<string, unknown> = {},
   fetchImpl: typeof fetch = fetch,
+  reloginImpl: (() => Promise<Session>) | false = relogin,
 ): Promise<any> {
   const url = `${session.base}/lib/ajax/service.php?sesskey=${encodeURIComponent(session.sesskey)}`;
   const res = await fetchImpl(url, {
@@ -89,6 +112,11 @@ export async function callAjax(
 
   if (first.error) {
     const code = first.exception?.errorcode ?? "error";
+    if ((code === "servicerequireslogin" || code === "sessionexpired") && reloginImpl) {
+      const fresh = await reloginImpl();
+      Object.assign(session, fresh);
+      return callAjax(session, methodname, args, fetchImpl, false);
+    }
     if (code === "servicerequireslogin" || code === "sessionexpired") {
       throw new MoodleAjaxError(code, "La sesión caducó. Ejecuta `npm run login`.");
     }

@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { callAjax, cookieHeader, MoodleAjaxError, type Session } from "./session.ts";
+import { callAjax, cookieHeader, MoodleAjaxError, relogin, type Session } from "./session.ts";
 import { shapeAssignments, shapeContents, shapeCourses, shapeGrades } from "./shape.ts";
 
 const TIMEOUT_MS = 30_000;
@@ -24,13 +24,17 @@ export class MoodleError extends Error {
   }
 }
 
-export function createClient(session: Session, fetchImpl: typeof fetch = fetch) {
+export function createClient(
+  session: Session,
+  fetchImpl: typeof fetch = fetch,
+  reloginImpl: (() => Promise<Session>) | false = relogin,
+) {
   const base = session.base.replace(/\/+$/, "");
   const baseHost = new URL(base).host;
 
   async function ajax(methodname: string, args: Record<string, unknown> = {}): Promise<unknown> {
     try {
-      return decode(await callAjax(session, methodname, args, fetchImpl));
+      return decode(await callAjax(session, methodname, args, fetchImpl, reloginImpl));
     } catch (err) {
       if (err instanceof MoodleAjaxError && FRIENDLY[err.code]) throw new MoodleError(err.code, FRIENDLY[err.code]);
       throw err;
@@ -41,7 +45,7 @@ export function createClient(session: Session, fetchImpl: typeof fetch = fetch) 
     return (await ajax("core_courseformat_get_state", { courseid })) as Record<string, any>;
   }
 
-  async function request(url: string, timeoutMs = TIMEOUT_MS): Promise<Response> {
+  async function request(url: string, timeoutMs = TIMEOUT_MS, retry = true): Promise<Response> {
     let res: Response;
     try {
       res = await fetchImpl(url, {
@@ -53,6 +57,11 @@ export function createClient(session: Session, fetchImpl: typeof fetch = fetch) 
     }
     if (!res.ok) throw new MoodleError(`http_${res.status}`, `El campus respondió HTTP ${res.status}.`);
     if (res.url && new URL(res.url).pathname.startsWith("/login/")) {
+      if (reloginImpl && retry) {
+        const fresh = await reloginImpl();
+        Object.assign(session, fresh);
+        return request(url, timeoutMs, false);
+      }
       throw new MoodleError("sessionexpired", "La sesión caducó. Ejecuta `npm run login`.");
     }
     return res;

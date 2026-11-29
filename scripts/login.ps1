@@ -1,12 +1,28 @@
+param([switch]$Auto)
+
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Security
 
-$base = if ($env:MOODLE_URL) { $env:MOODLE_URL.TrimEnd('/') } else { 'https://campusvirtual.frm.utn.edu.ar' }
-$user = Read-Host 'Usuario del campus'
-$secure = Read-Host 'Contraseña' -AsSecureString
-$pass = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
-  [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-)
+$dir = Join-Path $env:LOCALAPPDATA 'moodle-mcp'
+$credPath = Join-Path $dir 'credentials.bin'
+
+if ($Auto) {
+  if (-not (Test-Path $credPath)) { throw 'No hay contraseña guardada. Ejecuta `npm run login` una vez.' }
+  $json = [Text.Encoding]::UTF8.GetString(
+    [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($credPath), $null, 'CurrentUser')
+  )
+  $cred = $json | ConvertFrom-Json
+  $base = $cred.base
+  $user = $cred.username
+  $pass = $cred.password
+} else {
+  $base = if ($env:MOODLE_URL) { $env:MOODLE_URL.TrimEnd('/') } else { 'https://campusvirtual.frm.utn.edu.ar' }
+  $user = Read-Host 'Usuario del campus'
+  $secure = Read-Host 'Contraseña' -AsSecureString
+  $pass = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+    [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+  )
+}
 
 $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 $login = Invoke-WebRequest -Uri "$base/login/index.php" -WebSession $session -UseBasicParsing
@@ -33,7 +49,6 @@ $cookies = @($session.Cookies.GetCookies([uri]$base) | ForEach-Object {
 })
 if ($cookies.Count -eq 0) { throw 'Login fallido: no se guardaron cookies.' }
 
-$dir = Join-Path $env:LOCALAPPDATA 'moodle-mcp'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 
 $payload = [ordered]@{
@@ -47,7 +62,21 @@ $blob = [Security.Cryptography.ProtectedData]::Protect(
   [Text.Encoding]::UTF8.GetBytes($payload), $null, 'CurrentUser'
 )
 [IO.File]::WriteAllBytes((Join-Path $dir 'session.bin'), $blob)
+
+if (-not $Auto) {
+  $credPayload = [ordered]@{ base = $base; username = $user; password = $pass } |
+    ConvertTo-Json -Compress
+  $credBlob = [Security.Cryptography.ProtectedData]::Protect(
+    [Text.Encoding]::UTF8.GetBytes($credPayload), $null, 'CurrentUser'
+  )
+  [IO.File]::WriteAllBytes($credPath, $credBlob)
+}
+
 icacls $dir /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" | Out-Null
 
 Write-Host "Sesión guardada: $dir\session.bin"
-Write-Host 'Si el campus expira la sesión, vuelve a ejecutar `npm run login`.'
+if ($Auto) {
+  Write-Host 'Sesión renovada automáticamente.'
+} else {
+  Write-Host 'La contraseña quedó cifrada con DPAPI para renovar la sesión sola.'
+}
