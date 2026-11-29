@@ -135,6 +135,39 @@ export function buildServer(client: MoodleClient): McpServer {
   );
 
   server.registerTool(
+    "list_deadlines",
+    {
+      description: "Vencimientos de tareas y eventos del campus, ordenados por fecha.",
+      inputSchema: {
+        course_id: z.number().int().positive().optional().describe("Id del curso, de list_courses"),
+        days_back: z
+          .number()
+          .int()
+          .min(0)
+          .max(60)
+          .optional()
+          .describe("Días hacia atrás (0 a 60, por defecto 7)"),
+        days_ahead: z
+          .number()
+          .int()
+          .min(0)
+          .max(180)
+          .optional()
+          .describe("Días hacia adelante (0 a 180, por defecto 30)"),
+        limit: z.number().int().positive().max(100).optional().describe("Máximo de vencimientos (1 a 100, por defecto 50)"),
+      },
+      annotations: readOnly,
+    },
+    async ({ course_id, days_back, days_ahead, limit }) => {
+      try {
+        return ok(await client.deadlines(course_id, days_back, days_ahead, limit));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.registerTool(
     "download_course_file",
     {
       description:
