@@ -533,3 +533,13 @@ test("upcoming recorta los eventos sobrantes con note", async () => {
   assert.equal(out.events.length, 1);
   assert.equal(out.note, "Mostré 1 de 2 eventos.");
 });
+
+test("upcoming usa 20 cuando el límite no es un número", async () => {
+  let body = "";
+  const client = createClient(session, async (_input, init) => {
+    body = String(init?.body);
+    return ajax({ events: [] });
+  });
+  await client.upcoming(undefined, NaN);
+  assert.match(body, /limitnum":21/);
+});
