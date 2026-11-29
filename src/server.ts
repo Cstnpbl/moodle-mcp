@@ -97,6 +97,44 @@ export function buildServer(client: MoodleClient): McpServer {
   );
 
   server.registerTool(
+    "list_upcoming",
+    {
+      description: "Próximos eventos del campus (entregas, exámenes, clases).",
+      inputSchema: {
+        course_id: z.number().int().positive().optional().describe("Id del curso, de list_courses"),
+        limit: z.number().int().positive().max(50).optional().describe("Máximo de eventos (1 a 50, por defecto 20)"),
+      },
+      annotations: readOnly,
+    },
+    async ({ course_id, limit }) => {
+      try {
+        return ok(await client.upcoming(course_id, limit));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_announcements",
+    {
+      description: "Últimos avisos del foro de novedades de una materia.",
+      inputSchema: {
+        course_id: z.number().int().positive().describe("Id del curso, de list_courses"),
+        limit: z.number().int().positive().max(20).optional().describe("Máximo de avisos (1 a 20, por defecto 5)"),
+      },
+      annotations: readOnly,
+    },
+    async ({ course_id, limit }) => {
+      try {
+        return ok(await client.announcements(course_id, limit));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.registerTool(
     "download_course_file",
     {
       description:
@@ -126,6 +164,9 @@ function ok(data: unknown) {
 function fail(err: unknown) {
   if (err instanceof MoodleError || err instanceof MoodleAjaxError) {
     return { content: [{ type: "text" as const, text: `Error: ${err.message}` }], isError: true };
+  }
+  if (err instanceof Error && err.message.startsWith("No pude leer el")) {
+    return { content: [{ type: "text" as const, text: err.message }], isError: true };
   }
   console.error("moodle-mcp: unexpected error", err instanceof Error ? err.name : typeof err);
   return { content: [{ type: "text" as const, text: "Error inesperado en el servidor MCP." }], isError: true };

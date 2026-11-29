@@ -12,6 +12,8 @@ El campus tiene deshabilitados los web services, así que el servidor usa una **
 | `get_course_contents` | Secciones e ítems de un curso (id, nombre, tipo, URL). |
 | `get_item_content` | Texto de una página, etiqueta, tarea o foro; los enlaces externos devuelven su URL. |
 | `list_assignments` | Tareas: tema, fecha de entrega, estado y calificación. |
+| `list_upcoming` | Próximos eventos del campus (entregas, exámenes, clases). |
+| `list_announcements` | Últimos avisos del foro de novedades de una materia. |
 | `get_grades` | Ítems de calificación y total del curso. |
 | `download_course_file` | Descarga los archivos de un recurso o carpeta a disco. |
 
@@ -59,6 +61,7 @@ Reiniciá OpenCode para que cargue el servidor. Si la sesión caduca, se renueva
 
 - Si el campus cambia el tema o el HTML, `list_assignments` y `get_grades` fallan con un error de formato en lugar de devolver datos vacíos.
 - No descarga módulos `url` (enlaces externos) ni actividades; solo `resource` y `folder`.
+- Límites de las tools: 20 eventos por defecto y 50 como máximo en `list_upcoming`; 5 avisos por defecto y 20 como máximo en `list_announcements`; 4.000 caracteres de texto por ítem.
 - La sesión caduca cuando el servidor la expira; se renueva sola con la contraseña cifrada. Si eso falla, `npm run login`.
 
 ## Desarrollo
