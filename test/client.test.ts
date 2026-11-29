@@ -125,6 +125,31 @@ test("download de carpeta no pisa dos archivos con el mismo nombre", async () =>
   }
 });
 
+test("download avisa cuando la carpeta supera el tope", async () => {
+  const local = await mkdtemp(join(tmpdir(), "moodle-mcp-"));
+  const previous = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = local;
+  try {
+    const links = Array.from(
+      { length: 21 },
+      (_, i) => `<a href="https://campus.test/pluginfile.php/2/mod_folder/content/${i}/f${i}.pdf">f</a>`,
+    ).join("");
+    const client = createClient(session, async (input) => {
+      const url = String(input);
+      if (url.includes("/lib/ajax/")) return ajax(JSON.stringify(state({ id: "5", module: "folder", url: "https://campus.test/mod/folder/view.php?id=5" })));
+      if (url.includes("/mod/folder/")) return new Response(links, { status: 200 });
+      return file(url, Buffer.from("x"));
+    });
+
+    const result = await client.download(1, 5);
+    assert.equal(result.files.length, 20);
+    assert.match(result.note ?? "", /20 de 21/);
+  } finally {
+    process.env.LOCALAPPDATA = previous;
+    await rm(local, { recursive: true, force: true });
+  }
+});
+
 test("download rechaza enlaces fuera del campus", async () => {
   const client = createClient(session, async (input) => {
     if (String(input).includes("/lib/ajax/")) {
@@ -201,7 +226,7 @@ test("content lee páginas, etiquetas y el resumen de la sección", async () => 
     const url = String(input);
     if (url.includes("/lib/ajax/")) return ajax(data);
     if (url.includes("/course/view.php")) {
-      return new Response('<div class="summarytext"><p>Resumen</p></div><div id="module-10"><p>Texto del aviso</p></div>', { status: 200 });
+      return new Response('<div class="summarytext"><p>Resumen</p></div><ul><li id="module-9">otro</li><li id="module-10"><p>Texto del aviso</p></li></ul>', { status: 200 });
     }
     return new Response('<nav>menú</nav><div role="main"><p>Contenido de la página</p></div>', { status: 200 });
   }, false);
@@ -212,4 +237,25 @@ test("content lee páginas, etiquetas y el resumen de la sección", async () => 
 
   const label = await client.content(1, 10);
   assert.equal(label.text, "Texto del aviso");
+});
+
+test("decode no revienta con un string que no es JSON", async () => {
+  const client = createClient(session, async () => ajax("no es json"), false);
+  assert.deepEqual(await client.contents(1), { sections: [] });
+});
+
+test("content avisa cuando no encuentra texto", async () => {
+  const data = {
+    section: [],
+    cm: [{ id: "9", module: "page", name: "Vacía", sectionid: "1", uservisible: true, url: "https://campus.test/mod/page/view.php?id=9" }],
+  };
+  const client = createClient(
+    session,
+    async (input) =>
+      String(input).includes("/lib/ajax/") ? ajax(data) : new Response("<nav>solo menú</nav>", { status: 200 }),
+    false,
+  );
+  const page = await client.content(1, 9);
+  assert.equal(page.text, "");
+  assert.match("hint" in page ? String(page.hint) : "", /No pude extraer texto/);
 });

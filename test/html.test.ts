@@ -37,6 +37,11 @@ test("block devuelve el div completo aunque tenga anidados", () => {
   assert.equal(block(html, 'class="z"'), "");
 });
 
+test("block no se queda con el li anterior", () => {
+  const html = '<ul><li id="module-1">uno</li><li id="module-2"><p>dos</p><ul><li>x</li></ul></li></ul>';
+  assert.equal(block(html, 'id="module-2"'), '<li id="module-2"><p>dos</p><ul><li>x</li></ul></li>');
+});
+
 test("mainText toma el contenido principal", () => {
   const html = '<nav>menú</nav><div role="main"><p>Contenido</p><div>más</div></div>';
   assert.equal(mainText(html), "Contenido más");

@@ -108,24 +108,28 @@ export function createClient(
     const sectionUrl = section?.sectionurl ? assertCampusUrl(String(section.sectionurl)) : null;
 
     let summary = "";
+    let sectionHtml = "";
     if (section?.hassummary && sectionUrl) {
-      summary = clean(block(await fetchText(sectionUrl), 'class="summarytext"')).slice(0, 2_000);
+      sectionHtml = await fetchText(sectionUrl);
+      summary = clean(block(sectionHtml, 'class="summarytext"')).slice(0, 2_000);
     }
 
     let body: string;
     if (module === "label") {
       if (!sectionUrl) throw new MoodleError("no_content", "Ese ítem no tiene contenido legible.");
-      body = clean(block(await fetchText(sectionUrl), `id="module-${moduleid}"`)).replace(/^Seleccionar actividad\s*/i, "");
+      sectionHtml ||= await fetchText(sectionUrl);
+      body = clean(block(sectionHtml, `id="module-${moduleid}"`)).replace(/^Seleccionar actividad\s*/i, "");
     } else {
       body = mainText(await fetchText(assertCampusUrl(String(cm.url))));
     }
 
-    return {
+    const result = {
       type,
       name,
       section: { title: String(section?.title ?? ""), summary },
       text: body.length > MAX_TEXT ? `${body.slice(0, MAX_TEXT)}…` : body,
     };
+    return body.trim() === "" ? { ...result, hint: "No pude extraer texto de esta página." } : result;
   }
 
   async function fetchText(url: string): Promise<string> {
@@ -173,7 +177,11 @@ export function createClient(
       await writeFile(path, body);
       files.push({ name, path, bytes: body.length });
     }
-    return { dir, files };
+    return {
+      dir,
+      files,
+      ...(urls.length > MAX_FILES ? { note: `Bajé ${MAX_FILES} de ${urls.length} archivos.` } : {}),
+    };
   }
 
   function assertCampusUrl(raw: string): string {
@@ -224,7 +232,13 @@ function dataDir(): string {
 // El AJAX de Moodle 4.5 devuelve a veces el estado del curso como string JSON anidado.
 function decode(value: unknown): unknown {
   let current = value;
-  for (let i = 0; i < 3 && typeof current === "string"; i++) current = JSON.parse(current);
+  for (let i = 0; i < 3 && typeof current === "string"; i++) {
+    try {
+      current = JSON.parse(current);
+    } catch {
+      return current;
+    }
+  }
   return current;
 }
 
