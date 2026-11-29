@@ -630,6 +630,74 @@ test("deadlines recorta parámetros y falla si no queda ninguna fuente", async (
   assert.ok(Math.abs(froms[1] - (now - 60 * 86_400)) <= 2, `back debe recortarse a 60 días (${froms[1]} vs ${now})`);
 });
 
+test("deadlines con course_id consulta solo ese curso y avisa si falla el calendario", async () => {
+  const assignUrls: string[] = [];
+  let calendarBody = "";
+  const client = createClient(session, async (input, init) => {
+    const body = String(init?.body);
+    if (body.includes("core_course_get_enrolled_courses")) {
+      return ajax({ courses: [
+        { id: 1, shortname: "AM2", fullname: "Análisis Matemático II" },
+        { id: 2, shortname: "F1", fullname: "Física I" },
+      ] });
+    }
+    if (body.includes("core_calendar")) {
+      calendarBody = body;
+      return new Response("boom", { status: 500 });
+    }
+    assignUrls.push(String(input));
+    return new Response(
+      `<table><tr><th>Tema</th><th>Tareas</th><th>Fecha de entrega</th></tr>
+       <tr><td>U1</td><td>TP 2</td><td>${spanishDue(4)}</td></tr></table>`,
+      { status: 200 },
+    );
+  }, false);
+
+  const out = await client.deadlines(2);
+  assert.deepEqual(assignUrls, ["https://campus.test/mod/assign/index.php?id=2"]);
+  assert.match(calendarBody, /core_calendar_get_action_events_by_course/);
+  assert.match(calendarBody, /"courseid":2/);
+  assert.deepEqual(out.deadlines.map((deadline) => deadline.name), ["TP 2"]);
+  assert.deepEqual(out.errors, [{ course_id: null, message: "El campus respondió HTTP 500." }]);
+});
+
+test("deadlines devuelve el calendario aunque fallen todas las tareas", async () => {
+  const eventSort = Math.floor((Date.now() + 3 * 86_400_000) / 1000);
+  const client = createClient(session, async (_input, init) => {
+    const body = String(init?.body);
+    if (body.includes("core_course_get_enrolled_courses")) {
+      return ajax({ courses: [{ id: 1, shortname: "AM2", fullname: "Análisis Matemático II" }] });
+    }
+    if (body.includes("core_calendar")) {
+      return ajax({ events: [{ timesort: eventSort, course: { id: 1, fullname: "Análisis Matemático II" }, name: "Coloquio" }] });
+    }
+    return new Response("boom", { status: 500 });
+  }, false);
+
+  const out = await client.deadlines();
+  assert.deepEqual(out.deadlines.map((deadline) => deadline.name), ["Coloquio"]);
+  assert.deepEqual(out.errors, [{ course_id: 1, message: "El campus respondió HTTP 500." }]);
+});
+
+test("deadlines conserva las tareas si el calendario viene mal formado", async () => {
+  const client = createClient(session, async (_input, init) => {
+    const body = String(init?.body);
+    if (body.includes("core_course_get_enrolled_courses")) {
+      return ajax({ courses: [{ id: 1, shortname: "AM2", fullname: "Análisis Matemático II" }] });
+    }
+    if (body.includes("core_calendar")) return ajax({ events: [{ course: { id: 1, fullname: "A" }, name: "Sin fecha" }] });
+    return new Response(
+      `<table><tr><th>Tema</th><th>Tareas</th><th>Fecha de entrega</th></tr>
+       <tr><td>U1</td><td>TP 1</td><td>${spanishDue(3)}</td></tr></table>`,
+      { status: 200 },
+    );
+  }, false);
+
+  const out = await client.deadlines();
+  assert.deepEqual(out.deadlines.map((deadline) => deadline.name), ["TP 1"]);
+  assert.deepEqual(out.errors, [{ course_id: null, message: "No pude leer el calendario del campus (¿cambió el formato?)." }]);
+});
+
 function forumClient(cm: Record<string, unknown>[]) {
   return createClient(session, async (input) => {
     const url = String(input);

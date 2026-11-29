@@ -126,14 +126,12 @@ export function createClient(
     const courses = (await listCourses()).filter((course) => courseid === undefined || course.id === courseid);
     const errors: { course_id: number | null; message: string }[] = [];
     const sources: { course: { id: number; name: string }; items: Assignment[] }[] = [];
-    let fetched = 0;
     let firstError: unknown = null;
 
     await pool(courses, 3, async (course) => {
       try {
         const items = await assignments(course.id);
         sources.push({ course: { id: course.id, name: course.fullname || course.shortname }, items });
-        fetched++;
       } catch (err) {
         firstError ??= err;
         errors.push({ course_id: course.id, message: messageOf(err) });
@@ -148,17 +146,23 @@ export function createClient(
         {
           ...(courseid === undefined ? {} : { courseid }),
           timesortfrom: Math.floor((now - back * DAY_MS) / 1000),
+          timesortto: Math.floor((now + ahead * DAY_MS) / 1000),
           limitnum: 200,
         },
-      )) as { events?: unknown[] };
-      events = data?.events ?? [];
+      )) as { events?: unknown };
+      const raw = data?.events;
+      if (!Array.isArray(raw) || raw.some((event) => !Number.isFinite(Number(event?.timesort)))) {
+        throw new MoodleError("parse_failed", "No pude leer el calendario del campus (¿cambió el formato?).");
+      }
+      events = raw;
     } catch (err) {
       calendarError = err;
     }
 
     // Sin tareas legibles y sin calendario no hay nada que mostrar: que se vea la causa.
-    if (fetched === 0 && calendarError) throw firstError ?? calendarError;
+    if (sources.length === 0 && calendarError) throw firstError ?? calendarError;
     if (calendarError) errors.push({ course_id: null, message: messageOf(calendarError) });
+    errors.sort((a, b) => (a.course_id ?? Number.MAX_SAFE_INTEGER) - (b.course_id ?? Number.MAX_SAFE_INTEGER));
 
     const shaped = shapeDeadlines({ now, daysBack: back, daysAhead: ahead, limit: max, assignments: sources, events, baseUrl: base });
     return {
