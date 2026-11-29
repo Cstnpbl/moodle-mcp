@@ -184,7 +184,7 @@ export async function callAjax(
     throw new MoodleAjaxError("bad_response", "El campus devolvió una respuesta inválida. Si persiste, ejecuta `npm run login`.");
   }
   const first = payload[0];
-  if (!first) throw new Error("Respuesta AJAX vacía.");
+  if (!first) throw new MoodleAjaxError("empty_response", "El campus devolvió una respuesta AJAX vacía.");
 
   if (first.error) {
     const code = first.exception?.errorcode ?? "error";

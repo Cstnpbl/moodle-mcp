@@ -309,6 +309,37 @@ test("download rehúsa un módulo oculto", async () => {
   await assert.rejects(client.download(1, 9), (err: unknown) => err instanceof MoodleError && err.code === "not_visible");
 });
 
+test("una lectura cortada se explica", async () => {
+  const client = createClient(session, async () => ({
+    ok: true, status: 200, url: "https://campus.test/mod/assign/index.php?id=1",
+    headers: new Headers(),
+    text: async () => { throw new TypeError("aborted"); },
+  }) as unknown as Response, false);
+  await assert.rejects(client.assignments(1), /No pude leer la respuesta del campus/);
+});
+
+test("una descarga cortada se explica", async () => {
+  const local = await mkdtemp(join(tmpdir(), "moodle-mcp-"));
+  const previous = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = local;
+  try {
+    const client = createClient(session, async (input) => {
+      if (String(input).includes("/lib/ajax/")) {
+        return ajax(JSON.stringify(state({ id: "9", module: "resource", url: "https://campus.test/mod/resource/view.php?id=9" })));
+      }
+      return {
+        ok: true, status: 200, url: "https://campus.test/pluginfile.php/1/x.pdf",
+        headers: new Headers({ "content-length": "4" }),
+        arrayBuffer: async () => { throw new TypeError("aborted"); },
+      } as unknown as Response;
+    });
+    await assert.rejects(client.download(1, 9), /No pude leer la respuesta del campus/);
+  } finally {
+    process.env.LOCALAPPDATA = previous;
+    await rm(local, { recursive: true, force: true });
+  }
+});
+
 test("download rehúsa una respuesta HTML", async () => {
   const local = await mkdtemp(join(tmpdir(), "moodle-mcp-"));
   const previous = process.env.LOCALAPPDATA;

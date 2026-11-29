@@ -82,13 +82,11 @@ export function createClient(
   }
 
   async function assignments(courseid: number) {
-    const res = await request(`${base}/mod/assign/index.php?id=${courseid}`);
-    return shapeAssignments(await res.text());
+    return shapeAssignments(await fetchText(`${base}/mod/assign/index.php?id=${courseid}`));
   }
 
   async function grades(courseid: number) {
-    const res = await request(`${base}/grade/report/user/index.php?id=${courseid}`);
-    return shapeGrades(await res.text());
+    return shapeGrades(await fetchText(`${base}/grade/report/user/index.php?id=${courseid}`));
   }
 
   async function content(courseid: number, moduleid: number) {
@@ -133,7 +131,12 @@ export function createClient(
   }
 
   async function fetchText(url: string): Promise<string> {
-    return (await request(url)).text();
+    try {
+      return await (await request(url)).text();
+    } catch (err) {
+      if (err instanceof MoodleError) throw err;
+      throw new MoodleError("network", "No pude leer la respuesta del campus. Probá de nuevo.");
+    }
   }
 
   async function download(courseid: number, moduleid: number) {
@@ -146,8 +149,7 @@ export function createClient(
     if (cm.module === "resource") {
       urls.push(assertCampusUrl(String(cm.url)));
     } else if (cm.module === "folder") {
-      const res = await request(assertCampusUrl(String(cm.url)));
-      const html = await res.text();
+      const html = await fetchText(assertCampusUrl(String(cm.url)));
       for (const match of html.matchAll(/href="([^"]*pluginfile\.php[^"]*)"/gi)) {
         urls.push(assertCampusUrl(new URL(match[1].replaceAll("&amp;", "&"), cm.url).href));
       }
@@ -172,7 +174,12 @@ export function createClient(
       const declared = Number(res.headers.get("content-length") ?? "0");
       if (declared > MAX_FILE_BYTES) throw new MoodleError("too_large", "El archivo supera 25 MB.");
 
-      const body = Buffer.from(await res.arrayBuffer());
+      let body: Buffer;
+      try {
+        body = Buffer.from(await res.arrayBuffer());
+      } catch {
+        throw new MoodleError("network", "No pude leer la respuesta del campus. Probá de nuevo.");
+      }
       if (body.length > MAX_FILE_BYTES) throw new MoodleError("too_large", "El archivo supera 25 MB.");
 
       const name = uniqueName(safeName(fileName(finalUrl) || String(cm.name ?? "archivo")), used);
