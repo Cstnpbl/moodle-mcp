@@ -2,149 +2,139 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
-import { createClient, MAX_FILES, MoodleError, safeName } from "../src/client.ts";
+import test from "node:test";
+import { createClient, MoodleError } from "../src/client.ts";
+import type { Session } from "../src/session.ts";
 
-const BASE = "https://campus.test";
-const TOKEN = "0123456789abcdef0123456789abcdef";
+const session: Session = {
+  base: "https://campus.test",
+  sesskey: "clave",
+  cookies: [{ name: "MoodleSession", value: "secreta" }],
+  savedAt: "2026-01-01T00:00:00Z",
+};
 
-function json(body: unknown): Response {
-  return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+const state = (cm: Record<string, unknown>) => ({
+  section: [{ title: "General", cmlist: [String(cm.id)], visible: true }],
+  cm: [{ visible: true, uservisible: true, name: "Material", ...cm }],
+});
+
+function ajax(data: unknown): Response {
+  return new Response(JSON.stringify([{ error: false, data }]), { status: 200 });
 }
 
-function fakeFetch(handler: (url: string, body: URLSearchParams) => Response | Promise<Response>) {
-  const calls: Array<{ url: string; body: URLSearchParams }> = [];
-  const impl = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = String(input);
-    const body = new URLSearchParams(String(init?.body ?? ""));
-    calls.push({ url, body });
-    return handler(url, body);
-  }) as typeof fetch;
-  return { impl, calls };
+function file(url: string, bytes: Buffer): Response {
+  return {
+    ok: true,
+    status: 200,
+    url,
+    headers: new Headers({ "content-length": String(bytes.length) }),
+    arrayBuffer: async () => bytes,
+    text: async () => bytes.toString("utf8"),
+  } as unknown as Response;
 }
 
-test("list_courses resolves the user id once and sends the token in the body", async () => {
-  const { impl, calls } = fakeFetch((_url, body) => {
-    if (body.get("wsfunction") === "core_webservice_get_site_info") return json({ userid: 7 });
-    return json([{ id: 1, shortname: "c1", fullname: "Curso", visible: 1 }]);
+test("listCourses llama al AJAX con la sesión y normaliza", async () => {
+  let seenUrl = "";
+  let seenBody = "";
+  const client = createClient(session, async (input, init) => {
+    seenUrl = String(input);
+    seenBody = String(init?.body);
+    assert.match(String((init?.headers as Record<string, string>).Cookie), /MoodleSession=secreta/);
+    return ajax({ courses: [{ id: 7, shortname: "AM2", fullname: "Análisis Matemático II" }] });
   });
-  const client = createClient({ baseUrl: BASE, token: TOKEN, fetchImpl: impl });
-
-  const courses = await client.listCourses();
-  assert.deepEqual(courses, [{ id: 1, shortname: "c1", fullname: "Curso", visible: 1 }]);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].body.get("wstoken"), TOKEN);
-  assert.equal(new URL(calls[0].url).pathname, "/webservice/rest/server.php");
-  assert.equal(calls[1].body.get("userid"), "7");
-
-  await client.listCourses();
-  assert.equal(calls.length, 3, "site info is cached");
+  assert.deepEqual(await client.listCourses(), [{ id: 7, shortname: "AM2", fullname: "Análisis Matemático II" }]);
+  assert.match(seenUrl, /lib\/ajax\/service\.php\?sesskey=clave/);
+  assert.match(seenBody, /core_course_get_enrolled_courses_by_timeline_classification/);
 });
 
-test("invalidtoken becomes a friendly error", async () => {
-  const { impl } = fakeFetch(() => json({ errorcode: "invalidtoken", message: "Invalid token - token not found" }));
-  const client = createClient({ baseUrl: BASE, token: TOKEN, fetchImpl: impl });
-  await assert.rejects(client.listCourses(), (err: unknown) => {
-    assert.ok(err instanceof MoodleError);
-    assert.equal(err.code, "invalidtoken");
-    assert.match(err.message, /Token inválido/);
-    return true;
-  });
+test("contents parsea el estado aunque venga como string JSON", async () => {
+  const client = createClient(session, async () =>
+    ajax(JSON.stringify(state({ id: "9", module: "resource", url: "https://campus.test/mod/resource/view.php?id=9" }))),
+  );
+  const shaped = await client.contents(1);
+  assert.equal(shaped.sections[0].items[0].id, 9);
 });
 
-test("errors never leak the token", async () => {
-  const { impl } = fakeFetch(() => json({ errorcode: "weird", message: `boom ${TOKEN}` }));
-  const client = createClient({ baseUrl: BASE, token: TOKEN, fetchImpl: impl });
-  await assert.rejects(client.listCourses(), (err: unknown) => {
-    assert.ok(err instanceof Error);
-    assert.equal(err.message.includes(TOKEN), false);
-    assert.match(err.message, /\*\*\*/);
-    return true;
-  });
-});
-
-test("http failures are reported without the body", async () => {
-  const { impl } = fakeFetch(() => new Response("secret stack trace", { status: 500 }));
-  const client = createClient({ baseUrl: BASE, token: TOKEN, fetchImpl: impl });
-  await assert.rejects(client.listCourses(), (err: unknown) => {
-    assert.ok(err instanceof MoodleError);
-    assert.equal(err.code, "http_500");
-    assert.equal(err.message.includes("stack"), false);
-    return true;
-  });
-});
-
-test("download rejects a fileurl outside the campus host", async () => {
-  const { impl, calls } = fakeFetch((_url, body) => {
-    if (body.get("wsfunction") === "mod_assign_get_assignments") return json({});
-    return json({
-      sections: [
-        {
-          name: "S",
-          modules: [
-            { id: 5, name: "Guía", modname: "resource", contents: [{ filename: "guia.pdf", fileurl: "https://evil.test/guia.pdf" }] },
-          ],
-        },
-      ],
-    });
-  });
-  const client = createClient({ baseUrl: BASE, token: TOKEN, fetchImpl: impl });
-  await assert.rejects(client.downloadModuleFiles(1, 5), (err: unknown) => {
-    assert.ok(err instanceof MoodleError);
-    assert.equal(err.code, "unsafe_url");
-    return true;
-  });
-  assert.equal(calls.length, 1, "the file request never happened");
-});
-
-test("download writes inside the files dir and appends the token", async () => {
-  const tmp = await mkdtemp(join(tmpdir(), "moodle-mcp-"));
+test("download guarda el PDF del recurso y sanea el nombre", async () => {
+  const local = await mkdtemp(join(tmpdir(), "moodle-mcp-"));
   const previous = process.env.LOCALAPPDATA;
-  process.env.LOCALAPPDATA = tmp;
+  process.env.LOCALAPPDATA = local;
   try {
-    const { impl, calls } = fakeFetch((url, body) => {
-      if (body.get("wsfunction") === "core_course_get_contents") {
-        return json({
-          sections: [
-            {
-              name: "S",
-              modules: [
-                {
-                  id: 5,
-                  name: "Guía",
-                  modname: "resource",
-                  contents: [{ filename: "..\\..\\guia.pdf", fileurl: "https://campus.test/webservice/pluginfile.php/9/guia.pdf" }],
-                },
-              ],
-            },
-          ],
-        });
-      }
-      return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-length": "3" } });
+    const client = createClient(session, async (input) => {
+      const url = String(input);
+      if (url.includes("/lib/ajax/")) return ajax(JSON.stringify(state({ id: "9", module: "resource", url: "https://campus.test/mod/resource/view.php?id=9" })));
+      return file("https://campus.test/pluginfile.php/1/mod_resource/content/0/Guia%20A.pdf", Buffer.from("%PDF-1.4"));
     });
-    const client = createClient({ baseUrl: BASE, token: TOKEN, fetchImpl: impl });
 
-    const [file] = await client.downloadModuleFiles(1, 5);
-    assert.equal(file.size, 3);
-    assert.ok(file.path.startsWith(join(tmp, "moodle-mcp", "files", "1")));
-    assert.equal(file.path.includes(".."), false);
-    assert.deepEqual([...new Uint8Array(await readFile(file.path))], [1, 2, 3]);
-
-    const fileUrl = new URL(calls[1].url);
-    assert.equal(fileUrl.searchParams.get("token"), TOKEN);
+    const result = await client.download(1, 9);
+    assert.equal(result.files[0].name, "Guia A.pdf");
+    assert.equal(await readFile(result.files[0].path, "utf8"), "%PDF-1.4");
   } finally {
     process.env.LOCALAPPDATA = previous;
-    await rm(tmp, { recursive: true, force: true });
+    await rm(local, { recursive: true, force: true });
   }
 });
 
-test("safeName strips traversal and illegal characters", () => {
-  assert.equal(safeName("../../etc/passwd"), "passwd");
-  assert.equal(safeName("..\\..\\guia.pdf"), "guia.pdf");
-  assert.equal(safeName("a/b:c.pdf"), "b_c.pdf");
-  assert.equal(safeName(""), "archivo");
+test("download de carpeta sigue los enlaces pluginfile", async () => {
+  const local = await mkdtemp(join(tmpdir(), "moodle-mcp-"));
+  const previous = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = local;
+  try {
+    const client = createClient(session, async (input) => {
+      const url = String(input);
+      if (url.includes("/lib/ajax/")) return ajax(JSON.stringify(state({ id: "5", module: "folder", url: "https://campus.test/mod/folder/view.php?id=5" })));
+      if (url.includes("/mod/folder/")) {
+        return new Response('<a href="https://campus.test/pluginfile.php/2/mod_folder/content/0/a.pdf">a</a>', { status: 200 });
+      }
+      return file("https://campus.test/pluginfile.php/2/mod_folder/content/0/a.pdf", Buffer.from("abc"));
+    });
+
+    const result = await client.download(1, 5);
+    assert.equal(result.files.length, 1);
+    assert.equal(result.files[0].name, "a.pdf");
+  } finally {
+    process.env.LOCALAPPDATA = previous;
+    await rm(local, { recursive: true, force: true });
+  }
 });
 
-test("MAX_FILES stays small enough for one tool call", () => {
-  assert.ok(MAX_FILES > 0 && MAX_FILES <= 20);
+test("download rechaza enlaces fuera del campus", async () => {
+  const client = createClient(session, async (input) => {
+    if (String(input).includes("/lib/ajax/")) {
+      return ajax(JSON.stringify(state({ id: "5", module: "folder", url: "https://campus.test/mod/folder/view.php?id=5" })));
+    }
+    return new Response('<a href="https://evil.test/pluginfile.php/2/x.pdf">x</a>', { status: 200 });
+  });
+  await assert.rejects(client.download(1, 5), (err: unknown) => err instanceof MoodleError && err.code === "unsafe_url");
+});
+
+test("una redirección al login se reporta como sesión caducada", async () => {
+  const client = createClient(session, async () => ({
+    ok: true,
+    status: 200,
+    url: "https://campus.test/login/index.php",
+    headers: new Headers(),
+    text: async () => "",
+  }) as unknown as Response);
+  await assert.rejects(client.assignments(1), (err: unknown) => err instanceof MoodleError && err.code === "sessionexpired");
+});
+
+test("assignments y grades leen las tablas HTML", async () => {
+  const client = createClient(session, async (input) => {
+    const url = String(input);
+    if (url.includes("/mod/assign/")) {
+      return new Response(
+        `<table><tr><th>Tema</th><th>Tareas</th><th>Fecha de entrega</th><th>Entrega</th><th>Calificación</th></tr>
+         <tr><td>U1</td><td>TP 1</td><td>14/10</td><td>Sin entrega</td><td>-</td></tr></table>`,
+        { status: 200 },
+      );
+    }
+    return new Response(
+      `<table><tr><th>Ítem de calificación</th><th>Ponderación calculada</th><th>Calificación</th><th>Rango</th><th>Porcentaje</th><th>Retroalimentación</th></tr>
+       <tr><td>U1</td></tr><tr><td>TP 1</td><td>-</td><td>8,00</td><td>0&ndash;10</td><td>80&nbsp;%</td><td>Bien</td></tr></table>`,
+      { status: 200 },
+    );
+  });
+  assert.equal((await client.assignments(1))[0].name, "TP 1");
+  assert.equal((await client.grades(1))[0].grade, "8,00");
 });

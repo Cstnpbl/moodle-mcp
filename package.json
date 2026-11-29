@@ -1,6 +1,6 @@
 {
   "name": "moodle-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Read-only MCP server for Moodle: courses, materials, assignments and grades.",
@@ -10,8 +10,8 @@
     "test": "node --test \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test",
-    "setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/set-token.ps1",
-    "smoke": "node scripts/smoke.ts"
+    "login": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/login.ps1",
+    "debug": "node scripts/debug.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

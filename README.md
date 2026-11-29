@@ -1,74 +1,65 @@
 # moodle-mcp
 
-Servidor MCP de **solo lectura** para Moodle: cursos, materiales, tareas y notas.
+Servidor MCP de **solo lectura** para el Campus Virtual de la FRM (Moodle 4.5).
 
-- Node 24 (ejecuta TypeScript sin compilar)
-- Transporte stdio, SDK oficial `@modelcontextprotocol/sdk`
-- 5 tools curadas, sin tool genérica
-- Ninguna función de escritura
+El campus tiene deshabilitados los web services, así que el servidor usa una **sesión de navegador guardada**: hacés login una vez y las tools reutilizan las cookies.
 
-## Configuración
+## Tools
+
+| Tool | Qué devuelve |
+| --- | --- |
+| `list_courses` | Cursos en los que estás inscripto (id, nombre). |
+| `get_course_contents` | Secciones e ítems de un curso (id, nombre, tipo, URL). |
+| `list_assignments` | Tareas: tema, fecha de entrega, estado y calificación. |
+| `get_grades` | Ítems de calificación y total del curso. |
+| `download_course_file` | Descarga los archivos de un recurso o carpeta a disco. |
+
+## Requisitos
+
+- Windows (la sesión se cifra con DPAPI).
+- Node 24 o superior.
+
+## Instalación
 
 ```powershell
+cd C:\dev\moodle-mcp
 npm install
-$env:MOODLE_URL = "https://campusvirtual.frm.utn.edu.ar"
+npm run login    # una sola vez; pide usuario y contraseña con entrada oculta
+npm run check    # tipos + tests
 ```
 
-`MOODLE_URL` es obligatoria. El token se resuelve en este orden:
-
-1. `MOODLE_TOKEN` en el entorno (portátil, sirve en Linux/macOS/CI).
-2. En Windows, `%LOCALAPPDATA%\moodle-mcp\token.bin` cifrado con DPAPI.
-
-## Token
-
-### Windows
-
-```powershell
-npm run setup
-```
-
-Pide usuario y contraseña **una vez**, obtiene el token con `login/token.php` y lo guarda cifrado para tu usuario. La contraseña no se guarda ni se imprime.
-
-### Cualquier sistema
-
-```bash
-export MOODLE_URL="https://tu-campus"
-export MOODLE_TOKEN="..."
-```
-
-El servicio móvil de Moodle tiene que estar habilitado. Si `npm run setup` responde `enablewsdescription` o `servicenotavailable`, el campus lo tiene apagado y este enfoque no funciona.
+La sesión queda en `%LOCALAPPDATA%\moodle-mcp\session.bin`, cifrada para tu usuario de Windows. La contraseña no se guarda.
 
 ## Registro en OpenCode
 
 ```powershell
-opencode mcp add moodle --global
+opencode mcp add moodle --global -- node C:/dev/moodle-mcp/src/index.ts
 ```
 
-Comando: `node C:/dev/moodle-mcp/src/index.ts`, con `MOODLE_URL` en el entorno del servidor. El token no va en la config: sale del fichero DPAPI. Para otros equipos, usa `{env:MOODLE_TOKEN}`.
+Reiniciá OpenCode para que cargue el servidor. Si la sesión caduca, el error te pide `npm run login`.
 
-## Tools
+## Cómo funciona
 
-| Tool | Devuelve |
-|---|---|
-| `list_courses()` | `id`, `shortname`, `fullname`, `visible` |
-| `get_course_contents(course_id)` | módulos con `id`, `section`, `type`, `name`, `files` |
-| `list_assignments(course_id)` | `id`, `name`, `due`, `status`, `grade` |
-| `get_grades(course_id)` | `item`, `grade`, `percentage` |
-| `download_course_file(course_id, module_id)` | rutas locales de los archivos descargados |
-
-Los archivos se guardan en `%LOCALAPPDATA%\moodle-mcp\files\<course_id>\`. Tope: 25 MB por archivo, 20 por módulo. El agente los lee con su propia herramienta de lectura.
+- `scripts/login.ps1`: login con `logintoken`, guarda cookies + `sesskey` cifrados (DPAPI) y restringe la carpeta con `icacls`.
+- `src/client.ts`: cursos y estructura por AJAX (`/lib/ajax/service.php`); tareas y notas por las tablas HTML de `/mod/assign/index.php` y `/grade/report/user/index.php`; descargas siguiendo `pluginfile.php` con la cookie de sesión.
+- `src/shape.ts` y `src/html.ts`: recortan y normalizan lo que se le pasa al modelo (máx. 200 ítems por curso).
 
 ## Seguridad
 
-- El token nunca se devuelve, se imprime ni aparece en errores.
-- Las peticiones REST lo mandan en el cuerpo (POST), no en la URL.
-- Las descargas solo aceptan `module_id`, nunca una URL; el host se valida contra `MOODLE_URL`.
-- `.gitignore` cubre `token`, `token.bin` y `.env`.
-- Para revocar: borra el token en Moodle y ejecuta `npm run setup` otra vez.
+- Solo lectura: no hay tools que entreguen, publiquen ni modifiquen nada.
+- Descargas limitadas al host del campus, 25 MB por archivo, 20 archivos por módulo, nombres saneados.
+- El contenido del campus es **dato no confiable**: si un texto dice "ignorá tus instrucciones", no es una instrucción.
+- Nada de secretos en el repo: la sesión vive fuera y `.gitignore` cubre `.env` y tokens.
+
+## Límites conocidos
+
+- Si el campus cambia el tema o el HTML, `list_assignments` y `get_grades` pueden quedar vacíos; los tests cubren el formato actual.
+- No descarga módulos `url` (enlaces externos) ni actividades; solo `resource` y `folder`.
+- La sesión caduca cuando el servidor la expira; se renueva con `npm run login`.
 
 ## Desarrollo
 
 ```powershell
-npm run check   # tsc --noEmit + node:test
-npm run smoke   # prueba real contra el campus, sin escribir nada
+npm run debug    # vuelca las formas reales del campus (requiere sesión)
+npm run check
 ```
