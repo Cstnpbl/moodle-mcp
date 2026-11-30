@@ -7,3 +7,4 @@ token.bin
 *.log
 
 .superpowers/
+docs/superpowers/
