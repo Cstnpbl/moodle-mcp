@@ -112,10 +112,19 @@ export function createClient(
 
     const view = await fetchText(`${base}/mod/forum/view.php?id=${forum.id}`);
     const ids = [...new Set([...view.matchAll(/discuss\.php\?d=(\d+)/g)].map((match) => match[1]))].slice(0, max);
+    // Un hilo caído no debe matar los demás avisos: se salta y se cuenta.
     const posts: Announcement[] = [];
-    for (const id of ids) posts.push(shapePost(await fetchText(`${base}/mod/forum/discuss.php?d=${id}`)));
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        posts.push(shapePost(await fetchText(`${base}/mod/forum/discuss.php?d=${id}`)));
+      } catch {
+        failed++;
+      }
+    }
+    const note = failed > 0 ? `No pude leer ${failed} de ${ids.length} avisos.` : undefined;
 
-    return { forum: { id: Number(forum.id), name: String(forum.name ?? "") }, posts };
+    return { forum: { id: Number(forum.id), name: String(forum.name ?? "") }, posts, ...(note ? { note } : {}) };
   }
 
   async function deadlines(courseid?: number, daysBack = 7, daysAhead = 30, limit = 50) {
@@ -169,7 +178,8 @@ export function createClient(
           fresh++;
         }
         if (raw.length < 50 || fresh === 0) break;
-        cursor = Math.max(...raw.map((event) => Number(event.timesort))) + 1;
+        // Sin +1: un +1 descartaría eventos empatados con el último de la página; el dedupe absorbe los repetidos.
+        cursor = Math.max(...raw.map((event) => Number(event.timesort)));
         if (cursor > to) break;
       }
       calendarTruncated = page === MAX_CALENDAR_PAGES;

@@ -727,7 +727,35 @@ test("deadlines pagina el calendario cuando hay más de 50 eventos", async () =>
   assert.equal(out.deadlines.length, 51);
   assert.equal(out.deadlines[50].name, "Evento 51");
   assert.equal(bodies.length, 2);
-  assert.match(bodies[1], new RegExp(`"timesortfrom":${base + 50}`));
+  assert.match(bodies[1], new RegExp(`"timesortfrom":${base + 49}`));
+});
+
+test("el calendario no pierde eventos empatados en el corte de página", async () => {
+  const base = Math.floor((Date.now() + 86_400_000) / 1000);
+  const bodies: string[] = [];
+  const client = createClient(session, async (_input, init) => {
+    const body = String(init?.body);
+    if (body.includes("core_course_get_enrolled_courses")) return ajax({ courses: [] });
+    if (body.includes("core_calendar")) {
+      bodies.push(body);
+      const from = Number(/"timesortfrom":(\d+)/.exec(body)?.[1]);
+      const events = Array.from({ length: 51 }, (_, i) => ({
+        id: i + 1,
+        timesort: i < 49 ? base : base + 100,
+        course: { id: 9, fullname: "Aula" },
+        name: `Evento ${i + 1}`,
+      }))
+        .filter((event) => event.timesort >= from)
+        .slice(0, 50);
+      return ajax({ events });
+    }
+    return new Response("boom", { status: 500 });
+  }, false);
+
+  const out = await client.deadlines(undefined, 7, 30, 100);
+  assert.equal(out.deadlines.length, 51);
+  assert.equal(bodies.length, 2);
+  assert.match(bodies[1], new RegExp(`"timesortfrom":${base + 100}`));
 });
 
 function forumClient(cm: Record<string, unknown>[]) {
@@ -777,4 +805,21 @@ test("announcements acota el límite a 1..20", async () => {
   assert.equal((await client.announcements(21, 0)).posts.length, 1);
   assert.equal((await client.announcements(21, 99)).posts.length, 20);
   assert.equal((await client.announcements(21, NaN)).posts.length, 5);
+});
+
+test("announcements tolera un hilo caído y avisa", async () => {
+  const client = createClient(session, async (input) => {
+    const url = String(input);
+    if (url.includes("/lib/ajax/")) {
+      return ajax({ state: JSON.stringify({ cm: [{ id: 1, module: "forum", name: "Avisos", visible: true, uservisible: true }] }) });
+    }
+    if (url.includes("discuss.php?d=12")) return new Response("boom", { status: 500 });
+    return new Response(
+      url.includes("discuss.php") ? '<div class="post-content-container">Hola</div>' : '<a href="discuss.php?d=11">a</a> <a href="discuss.php?d=12">b</a>',
+      { status: 200 },
+    );
+  });
+  const out = await client.announcements(21, 2);
+  assert.equal(out.posts.length, 1);
+  assert.equal(out.note, "No pude leer 1 de 2 avisos.");
 });
